@@ -53,7 +53,10 @@ def api(method, path, body=None):
 
 
 @pytest.fixture(scope="module")
-def broker():
+def broker(box):
+    # the box is registered first: a box that registers while MQTT is connected subscribes its command topics
+    # from the request thread, concurrently with the MQTT thread, and its request stalls (upstream race)
+    box.rtnl(rtnl.frame(rtnl.volume_changed(5, -20)))
     b = FakeBroker()
     for key, value in (("mqtt.hostname", "127.0.0.1"), ("mqtt.port", str(b.port)), ("mqtt.topic", "tc/test"), ("mqtt.enabled", "true")):
         assert api("POST", f"/api/settings/set/{key}", value)[0] == 200
