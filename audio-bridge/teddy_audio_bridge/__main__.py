@@ -21,16 +21,19 @@ def build_players(cfg: Config) -> dict[str, Player]:
 
 
 async def run(cfg: Config) -> None:
+    from .controller import Controller
     from .http_out import make_app
+    from .teddycloud import BoxStateTracker, TeddyCloudApi, run_state_client
 
     players = build_players(cfg)
-
-    def status() -> dict:
-        return {"players": {pid: p.stats.as_dict() for pid, p in players.items()}}
+    tracker = BoxStateTracker()
+    controller = Controller(players, cfg.figure_to_player(), tracker)
+    api = TeddyCloudApi(cfg.teddycloud.url, cfg.teddycloud.username, cfg.teddycloud.password)
 
     tasks = [asyncio.create_task(start_source(players[p.id], p.source), name=f"source-{p.id}") for p in cfg.players]
+    tasks.append(asyncio.create_task(run_state_client(cfg, tracker, api), name="state-client"))
 
-    runner = web.AppRunner(make_app(players, status))
+    runner = web.AppRunner(make_app(players, controller.status))
     await runner.setup()
     await web.TCPSite(runner, cfg.listen.host, cfg.listen.port).start()
     log.info("listening on %s:%d, %d players", cfg.listen.host, cfg.listen.port, len(players))
@@ -38,6 +41,7 @@ async def run(cfg: Config) -> None:
         await asyncio.gather(*tasks)
     finally:
         await runner.cleanup()
+        await api.close()
 
 
 def main(argv: list[str] | None = None) -> int:
