@@ -79,3 +79,10 @@ def tag_placed(uid, valid=True, uptime=1000, sequence=1):
 
 def volume_changed(level, db, uptime=1000, sequence=1):
     return log2(uptime, sequence, FUGR_VOLUME, FUNC_VOLUME_CHANGE_CC3200, struct.pack("<III", 0, db & 0xFFFFFFFF, level), field9=CRLF)
+
+
+FUNC_TAG_VALID_REMOVED_CC3200 = 8630
+
+
+def tag_removed(uid, uptime=1000, sequence=1):
+    return log2(uptime, sequence, FUGR_TAG, FUNC_TAG_VALID_REMOVED_CC3200, struct.pack(">Q", uid), field9=CRLF)

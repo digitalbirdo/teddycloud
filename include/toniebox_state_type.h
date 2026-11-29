@@ -51,6 +51,7 @@ typedef struct
 {
     uint64_t uid;
     bool valid;
+    bool placed; /* a valid tag is on the box right now (uid/valid keep the last tag after removal) */
     uint32_t audio_id;
     bool custom;
 } toniebox_state_tag_t;

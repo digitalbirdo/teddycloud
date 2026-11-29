@@ -1,4 +1,6 @@
 
+#include "toniebox_state.h"
+#include "mutex_manager.h"
 #include <sys/types.h>
 #include <time.h>
 #include <stdbool.h>
@@ -437,6 +439,39 @@ error_t handleApiGetBoxes(HttpConnection *connection, const char_t *uri, const c
 
         cJSON_AddItemToArray(jsonArray, jsonEntry);
     }
+
+    char *jsonString = cJSON_PrintUnformatted(json);
+    cJSON_Delete(json);
+
+    httpInitResponseHeader(connection);
+    connection->response.contentType = "text/json";
+    connection->response.contentLength = osStrlen(jsonString);
+
+    return httpWriteResponse(connection, jsonString, connection->response.contentLength, true);
+}
+
+error_t handleApiBoxState(HttpConnection *connection, const char_t *uri, const char_t *queryString, client_ctx_t *client_ctx)
+{
+    cJSON *json = cJSON_CreateObject();
+    cJSON *jsonArray = cJSON_CreateArray();
+
+    /* the seq is read under the same lock the state changes take, so a client that drops
+       events with seq <= this one loses nothing */
+    mutex_lock(MUTEX_BOX_STATE);
+    uint32_t seq = tbs_state_seq_unlocked();
+    for (size_t i = 1; i < MAX_OVERLAYS; i++)
+    {
+        settings_t *settings = get_settings_id(i);
+        if (!settings->internal.config_used)
+        {
+            continue;
+        }
+        cJSON_AddItemToArray(jsonArray, tbs_state_to_json(i, get_toniebox_state_id(i), seq));
+    }
+    mutex_unlock(MUTEX_BOX_STATE);
+
+    cJSON_AddNumberToObject(json, "seq", seq);
+    cJSON_AddItemToObject(json, "boxes", jsonArray);
 
     char *jsonString = cJSON_PrintUnformatted(json);
     cJSON_Delete(json);
@@ -4853,6 +4888,15 @@ error_t handleApiContentJsonSet(HttpConnection *connection, const char_t *uri, c
         if (target_value != content_json.live)
         {
             content_json.live = target_value;
+            updated = true;
+        }
+    }
+    if (queryGet(post_data, "stream_low_latency", item_data, sizeof(item_data)))
+    {
+        bool_t target_value = !osStrcmp(item_data, "true");
+        if (target_value != content_json.stream_low_latency)
+        {
+            content_json.stream_low_latency = target_value;
             updated = true;
         }
     }

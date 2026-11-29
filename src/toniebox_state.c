@@ -1,8 +1,11 @@
 #include "toniebox_state.h"
 #include "settings.h"
 #include "server_helpers.h"
+#include "mutex_manager.h"
 
 static toniebox_state_t Box_State_Overlay[MAX_OVERLAYS];
+static uint32_t Box_State_Seq = 0;
+static time_t Box_State_Updated[MAX_OVERLAYS];
 
 void toniebox_state_init()
 {
@@ -21,10 +24,76 @@ toniebox_state_t *get_toniebox_state_id(uint8_t id)
     return &Box_State_Overlay[id];
 }
 
+uint8_t tbs_overlay_id(toniebox_state_t *state)
+{
+    if (state < &Box_State_Overlay[0] || state >= &Box_State_Overlay[MAX_OVERLAYS])
+    {
+        return 0;
+    }
+    return (uint8_t)(state - Box_State_Overlay);
+}
+
+uint32_t tbs_state_seq_unlocked(void)
+{
+    return Box_State_Seq;
+}
+
+uint32_t tbs_state_seq(void)
+{
+    mutex_lock(MUTEX_BOX_STATE);
+    uint32_t seq = Box_State_Seq;
+    mutex_unlock(MUTEX_BOX_STATE);
+    return seq;
+}
+
+cJSON *tbs_state_to_json(uint8_t overlay_id, toniebox_state_t *state, uint32_t seq)
+{
+    settings_t *settings = get_settings_id(overlay_id);
+    char cuid[16 + 1] = "";
+    if (state->tag.placed)
+    {
+        osSprintf(cuid, "%016" PRIX64, state->tag.uid);
+    }
+
+    cJSON *json = cJSON_CreateObject();
+    cJSON_AddNumberToObject(json, "seq", seq);
+    cJSON_AddStringToObject(json, "box", settings->commonName ? settings->commonName : "");
+    cJSON_AddStringToObject(json, "tag_uid", cuid);
+    cJSON_AddBoolToObject(json, "tag_valid", state->tag.placed);
+    cJSON_AddBoolToObject(json, "playback", state->box.playback);
+    cJSON_AddBoolToObject(json, "stream_active", state->box.stream_ctx.active);
+    cJSON_AddNumberToObject(json, "updated", (double)Box_State_Updated[overlay_id]);
+    return json;
+}
+
+void tbs_state_changed(client_ctx_t *client_ctx)
+{
+    uint8_t overlay_id = tbs_overlay_id(client_ctx->state);
+    if (overlay_id == 0)
+    {
+        return;
+    }
+
+    mutex_lock(MUTEX_BOX_STATE);
+    uint32_t seq = ++Box_State_Seq;
+    Box_State_Updated[overlay_id] = time(NULL);
+    cJSON *json = tbs_state_to_json(overlay_id, client_ctx->state, seq);
+    mutex_unlock(MUTEX_BOX_STATE);
+
+    char *payload = cJSON_PrintUnformatted(json);
+    cJSON_Delete(json);
+    if (payload)
+    {
+        mqtt_sendBoxEvent("State", payload, client_ctx);
+        osFreeMem(payload);
+    }
+}
+
 void tbs_tag_placed(client_ctx_t *client_ctx, uint64_t uid, bool valid)
 {
     client_ctx->state->tag.uid = uid;
     client_ctx->state->tag.valid = valid;
+    client_ctx->state->tag.placed = valid;
     if (valid)
     {
         setLastUid(client_ctx->state->tag.uid, client_ctx->settingsNoOverlay);
@@ -37,12 +106,14 @@ void tbs_tag_placed(client_ctx_t *client_ctx, uint64_t uid, bool valid)
 
     mqtt_sendBoxEvent(valid ? "TagValid" : "TagInvalid", cuid, client_ctx);
     mqtt_sendBoxEvent(!valid ? "TagValid" : "TagInvalid", "", client_ctx);
+    tbs_state_changed(client_ctx);
 }
 
 void tbs_tag_removed(client_ctx_t *client_ctx, uint64_t uid, bool valid)
 {
     client_ctx->state->tag.uid = uid;
     client_ctx->state->tag.valid = valid;
+    client_ctx->state->tag.placed = false;
     if (valid)
     {
         setLastUid(client_ctx->state->tag.uid, client_ctx->settingsNoOverlay);
@@ -53,6 +124,7 @@ void tbs_tag_removed(client_ctx_t *client_ctx, uint64_t uid, bool valid)
 
     mqtt_sendBoxEvent(valid ? "TagValid" : "TagInvalid", cuid, client_ctx);
     mqtt_sendBoxEvent(!valid ? "TagValid" : "TagInvalid", "", client_ctx);
+    tbs_state_changed(client_ctx);
 }
 
 void tbs_knock(client_ctx_t *client_ctx, bool forward)
@@ -74,8 +146,10 @@ void tbs_playback(client_ctx_t *client_ctx, toniebox_state_playback_t playback)
         sse_sendEvent("playback", "starting", true);
         mqtt_sendBoxEvent("Playback", "OFF", client_ctx);
     case TBS_PLAYBACK_STARTED:
+        client_ctx->state->box.playback = true;
         sse_sendEvent("playback", "started", true);
         mqtt_sendBoxEvent("Playback", "ON", client_ctx);
+        tbs_state_changed(client_ctx);
         break;
     case TBS_PLAYBACK_STOPPED:
         if (client_ctx->state->box.stream_ctx.stop_on_playback_stop && !client_ctx->state->box.stream_ctx.quit && client_ctx->state->tag.valid)
@@ -84,7 +158,9 @@ void tbs_playback(client_ctx_t *client_ctx, toniebox_state_playback_t playback)
         }
         client_ctx->state->tag.audio_id = 0;
         client_ctx->state->tag.valid = false;
+        client_ctx->state->tag.placed = false;
         client_ctx->state->tag.uid = 0;
+        client_ctx->state->box.playback = false;
 
         sse_sendEvent("playback", "stopped", true);
         mqtt_sendBoxEvent("Playback", "OFF", client_ctx);
@@ -94,6 +170,7 @@ void tbs_playback(client_ctx_t *client_ctx, toniebox_state_playback_t playback)
         char *url = custom_asprintf("%s/img_empty.png", settings_get_string("core.host_url"));
         mqtt_sendBoxEvent("ContentPicture", url, client_ctx);
         osFreeMem(url);
+        tbs_state_changed(client_ctx);
         break;
     default:
         break;
