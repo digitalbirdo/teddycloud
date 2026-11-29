@@ -1,0 +1,25 @@
+# Address the bridge listens on. Keep it on the internal Docker network only.
+listen: {host: 0.0.0.0, port: 8800}
+# URL TeddyCloud's ffmpeg uses to reach the bridge.
+public_url: http://audio-bridge:8800
+
+teddycloud:
+  url: http://teddycloud
+  # username: admin
+  # password: secret
+
+mqtt:
+  host: teddycloud
+  port: 1883
+  prefix: teddyCloud   # TeddyCloud setting mqtt.topic
+  # username: null
+  # password: null
+
+# Hard cap for each player's ring buffer.
+max_buffer_ms: 100
+
+players:
+  - id: kitchen
+    name: Kitchen Tonie
+    figures: [E0040350130F8C3D]
+    source: {type: tone, freq: 440}

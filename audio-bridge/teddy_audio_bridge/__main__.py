@@ -1,0 +1,66 @@
+"""Command line: `python -m teddy_audio_bridge run -c config.yaml`."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+import sys
+
+from aiohttp import web
+
+from .config import Config, ConfigError, load_config
+from .player import Player
+from .sources import start_source
+
+log = logging.getLogger("teddy_audio_bridge")
+
+
+def build_players(cfg: Config) -> dict[str, Player]:
+    return {p.id: Player(p.id, p.name, max_buffer_ms=cfg.max_buffer_ms) for p in cfg.players}
+
+
+async def run(cfg: Config) -> None:
+    from .http_out import make_app
+
+    players = build_players(cfg)
+
+    def status() -> dict:
+        return {"players": {pid: p.stats.as_dict() for pid, p in players.items()}}
+
+    tasks = [asyncio.create_task(start_source(players[p.id], p.source), name=f"source-{p.id}") for p in cfg.players]
+
+    runner = web.AppRunner(make_app(players, status))
+    await runner.setup()
+    await web.TCPSite(runner, cfg.listen.host, cfg.listen.port).start()
+    log.info("listening on %s:%d, %d players", cfg.listen.host, cfg.listen.port, len(players))
+    try:
+        await asyncio.gather(*tasks)
+    finally:
+        await runner.cleanup()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="teddy_audio_bridge")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p_run = sub.add_parser("run", help="run the bridge")
+    p_run.add_argument("-c", "--config", required=True)
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    try:
+        cfg = load_config(args.config)
+    except (ConfigError, OSError) as e:
+        print(f"config error: {e}", file=sys.stderr)
+        return 2
+
+    if args.cmd == "run":
+        try:
+            asyncio.run(run(cfg))
+        except KeyboardInterrupt:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,109 @@
+"""YAML configuration for the bridge."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+PLAYER_ID = re.compile(r"^[a-z0-9-]{1,32}$")
+UID = re.compile(r"^[0-9A-F]{16}$")
+
+
+class ConfigError(ValueError):
+    pass
+
+
+@dataclass
+class Listen:
+    host: str = "0.0.0.0"
+    port: int = 8800
+
+
+@dataclass
+class TeddyCloudConfig:
+    url: str = "http://teddycloud"
+    username: str | None = None
+    password: str | None = None
+
+
+@dataclass
+class MqttConfig:
+    host: str = "teddycloud"
+    port: int = 1883
+    prefix: str = "teddyCloud"
+    username: str | None = None
+    password: str | None = None
+
+
+@dataclass
+class PlayerConfig:
+    id: str
+    name: str
+    figures: list[str] = field(default_factory=list)
+    source: dict = field(default_factory=lambda: {"type": "tone", "freq": 440})
+
+
+@dataclass
+class Config:
+    listen: Listen
+    public_url: str
+    teddycloud: TeddyCloudConfig
+    mqtt: MqttConfig
+    max_buffer_ms: int
+    players: list[PlayerConfig]
+
+    def figure_to_player(self) -> dict[str, str]:
+        return {uid: p.id for p in self.players for uid in p.figures}
+
+
+def _section(raw: dict, key: str, cls):
+    value = raw.get(key) or {}
+    if not isinstance(value, dict):
+        raise ConfigError(f"{key}: must be a mapping")
+    try:
+        return cls(**value)
+    except TypeError as e:
+        raise ConfigError(f"{key}: {e}") from None
+
+
+def load_config(path: str | Path) -> Config:
+    raw = yaml.safe_load(Path(path).read_text()) or {}
+    if not isinstance(raw, dict):
+        raise ConfigError("config root must be a mapping")
+
+    players: list[PlayerConfig] = []
+    seen_ids: set[str] = set()
+    seen_uids: dict[str, str] = {}
+    for i, entry in enumerate(raw.get("players") or []):
+        pid = str(entry.get("id", ""))
+        if not PLAYER_ID.match(pid):
+            raise ConfigError(f"players[{i}].id: {pid!r} must match {PLAYER_ID.pattern}")
+        if pid in seen_ids:
+            raise ConfigError(f"players[{i}].id: duplicate player {pid!r}")
+        seen_ids.add(pid)
+        figures = []
+        for uid in entry.get("figures") or []:
+            uid = str(uid).upper()
+            if not UID.match(uid):
+                raise ConfigError(f"players[{i}].figures: {uid!r} is not a 16 digit hex UID")
+            if uid in seen_uids:
+                raise ConfigError(f"players[{i}].figures: {uid} already belongs to {seen_uids[uid]!r}")
+            seen_uids[uid] = pid
+            figures.append(uid)
+        player = PlayerConfig(id=pid, name=str(entry.get("name") or pid), figures=figures)
+        if entry.get("source"):
+            player.source = dict(entry["source"])
+        players.append(player)
+
+    listen = _section(raw, "listen", Listen)
+    return Config(
+        listen=listen,
+        public_url=str(raw.get("public_url") or f"http://audio-bridge:{listen.port}").rstrip("/"),
+        teddycloud=_section(raw, "teddycloud", TeddyCloudConfig),
+        mqtt=_section(raw, "mqtt", MqttConfig),
+        max_buffer_ms=int(raw.get("max_buffer_ms", 100)),
+        players=players,
+    )
