@@ -1,0 +1,22 @@
+# TeddyCloud fork plus the audio bridge on one internal network.
+# The bridge port is deliberately not published: only TeddyCloud's ffmpeg reads the streams.
+services:
+  teddycloud:
+    build: ..
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./teddycloud/certs:/teddycloud/certs
+      - ./teddycloud/config:/teddycloud/config
+      - ./teddycloud/content:/teddycloud/data/content
+      - ./teddycloud/library:/teddycloud/data/library
+
+  audio-bridge:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+    depends_on:
+      - teddycloud

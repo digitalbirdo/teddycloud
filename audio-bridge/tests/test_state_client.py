@@ -24,7 +24,7 @@ def test_ruid():
 
 
 def test_custom_prefix():
-    assert topic_filters("tc/home") == ["tc/home/box/+/State", "tc/home/box/+/TagValid"]
+    assert topic_filters("tc/home") == ["tc/home/box/+/State", "tc/home/box/+/TagValid", "tc/home/status"]
     assert topic_box_item("tc/home", "tc/home/box/abc123/TagValid") == ("abc123", "TagValid")
     assert topic_box_item("tc/home", "teddyCloud/box/abc123/TagValid") is None
 
@@ -99,3 +99,26 @@ def test_handle_message_routes_by_prefix():
     handle_message("tc/home", t, "other/box/b2/TagValid", b"E0040350130F8C3D")
     handle_message("tc/home", t, "tc/home/box/b3/State", b"not json")
     assert set(t.boxes) == {"b1"}
+
+
+def test_snapshot_after_teddycloud_restart_resets_seq():
+    t = BoxStateTracker()
+    t.apply_snapshot(snap(50, ("box1", "E0040350130F8C3D")))
+    # TeddyCloud restarted: its sequence starts over
+    t.apply_snapshot(snap(2, ("box1", None)))
+    assert t.boxes["box1"].tag_uid is None
+    fresh = {"seq": 3, "box": "box1", "tag_uid": "E0040350130F8C3D", "tag_valid": True, "playback": False}
+    assert t.apply_state_event("box1", fresh) is True
+
+
+def test_status_online_requests_resync():
+    from teddy_audio_bridge.teddycloud import handle_message
+
+    t = BoxStateTracker()
+    assert handle_message("tc", t, "tc/status", b"online") == "resync"
+    assert handle_message("tc", t, "tc/status", b"offline") is None
+    assert handle_message("tc", t, "tc/box/b1/TagValid", b"") is None
+
+
+def test_topic_filters_include_status():
+    assert "tc/status" in topic_filters("tc")

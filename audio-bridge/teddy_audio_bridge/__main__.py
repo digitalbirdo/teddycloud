@@ -49,6 +49,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_run = sub.add_parser("run", help="run the bridge")
     p_run.add_argument("-c", "--config", required=True)
+    p_prov = sub.add_parser("provision", help="point the configured figures at their player streams")
+    p_prov.add_argument("-c", "--config", required=True)
+    p_prov.add_argument("--dry-run", action="store_true", help="only print what would be set")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -63,6 +66,24 @@ def main(argv: list[str] | None = None) -> int:
             asyncio.run(run(cfg))
         except KeyboardInterrupt:
             pass
+    elif args.cmd == "provision":
+        return asyncio.run(run_provision(cfg, args.dry_run))
+    return 0
+
+
+async def run_provision(cfg: Config, dry_run: bool) -> int:
+    from .provision import provision
+    from .teddycloud import TeddyCloudApi
+
+    api = TeddyCloudApi(cfg.teddycloud.url, cfg.teddycloud.username, cfg.teddycloud.password)
+    try:
+        for line in await provision(cfg, api, dry_run):
+            print(line)
+    except Exception as e:
+        print(f"provisioning failed: {e}", file=sys.stderr)
+        return 1
+    finally:
+        await api.close()
     return 0
 
 

@@ -38,7 +38,8 @@ def parse_tag_payload(payload: str) -> tuple[Literal["placed", "removed", "clear
 
 
 def topic_filters(prefix: str) -> list[str]:
-    return [f"{prefix}/box/+/State", f"{prefix}/box/+/TagValid"]
+    # <prefix>/status is TeddyCloud's online/offline (last will) topic: "online" after a (re)start
+    return [f"{prefix}/box/+/State", f"{prefix}/box/+/TagValid", f"{prefix}/status"]
 
 
 def topic_box_item(prefix: str, topic: str) -> tuple[str, str] | None:
@@ -99,7 +100,8 @@ class BoxStateTracker:
         return uid if entry.get("tag_valid") and _UID.match(uid) else None
 
     def apply_snapshot(self, snap: Snapshot) -> None:
-        self.last_seq = max(self.last_seq, snap.seq)
+        # the snapshot is authoritative, also when its seq is lower: TeddyCloud restarted and counts from 0
+        self.last_seq = snap.seq
         for entry in snap.boxes:
             box = entry["box"]
             self._state_boxes.add(box)
@@ -183,23 +185,32 @@ async def run_state_client(cfg: Config, tracker: BoxStateTracker, api: TeddyClou
                 for f in topic_filters(m.prefix):
                     await client.subscribe(f)
                 # subscribe first, then snapshot: events older than the snapshot are dropped by seq
-                try:
-                    tracker.apply_snapshot(await api.get_box_state())
-                except Exception as e:  # upstream TeddyCloud has no /api/boxState
-                    log.warning("box state snapshot unavailable (%s); waiting for tag events", e)
+                await resync(tracker, api)
                 async for msg in client.messages:
-                    handle_message(cfg.mqtt.prefix, tracker, str(msg.topic), msg.payload)
+                    if handle_message(cfg.mqtt.prefix, tracker, str(msg.topic), msg.payload) == "resync":
+                        log.info("TeddyCloud came online, resyncing box state")
+                        await resync(tracker, api)
         except aiomqtt.MqttError as e:
             log.warning("MQTT connection lost (%s), reconnecting in 5 s", e)
             await asyncio.sleep(5)
 
 
-def handle_message(prefix: str, tracker: BoxStateTracker, topic: str, payload: bytes | str) -> None:
+async def resync(tracker: BoxStateTracker, api: TeddyCloudApi) -> None:
+    try:
+        tracker.apply_snapshot(await api.get_box_state())
+    except Exception as e:  # upstream TeddyCloud has no /api/boxState
+        log.warning("box state snapshot unavailable (%s); following tag events only", e)
+
+
+def handle_message(prefix: str, tracker: BoxStateTracker, topic: str, payload: bytes | str) -> str | None:
+    """Applies one MQTT message. Returns "resync" when a fresh snapshot is needed."""
+    text = payload.decode(errors="replace") if isinstance(payload, (bytes, bytearray)) else str(payload)
+    if topic == f"{prefix}/status":
+        return "resync" if text.strip() == "online" else None
     parsed = topic_box_item(prefix, topic)
     if parsed is None:
-        return
+        return None
     box, item = parsed
-    text = payload.decode(errors="replace") if isinstance(payload, (bytes, bytearray)) else str(payload)
     if item == "State":
         try:
             tracker.apply_state_event(box, json.loads(text))
@@ -207,3 +218,4 @@ def handle_message(prefix: str, tracker: BoxStateTracker, topic: str, payload: b
             log.warning("box %s: bad State payload %r", box, text)
     elif item == "TagValid":
         tracker.apply_tag_event(box, text)
+    return None

@@ -17,3 +17,11 @@ def build(audio_id, audio):
     header = fields + _bytes(5, bytes(fill))
     assert len(header) == HEADER_SIZE - 4
     return struct.pack(">I", len(header)) + header + audio
+
+
+def parse_header(block):
+    """Returns the protobuf length of a TAF header block, or None if the block is no TAF header."""
+    if len(block) < HEADER_SIZE:
+        return None
+    (length,) = struct.unpack(">I", block[:4])
+    return length if 0 < length <= HEADER_SIZE - 4 else None
