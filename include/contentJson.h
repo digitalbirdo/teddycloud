@@ -23,6 +23,7 @@ typedef struct
     bool_t nocloud;
     char *source;
     size_t skip_seconds;
+    bool_t stream_low_latency;
     bool_t cache;
     char *cloud_ruid;
     uint8_t *cloud_auth;

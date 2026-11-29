@@ -597,6 +597,13 @@ FILE *ffmpeg_decode_audio_start(const char *input_source)
 
 FILE *ffmpeg_decode_audio_start_skip(const char *input_source, size_t skip_seconds, size_t skip_bytes)
 {
+    return ffmpeg_decode_audio_start_opts(input_source, skip_seconds, skip_bytes, false);
+}
+
+/* low_latency: probe as little as possible. Whatever ffmpeg buffers while probing a live
+   source is encoded in one burst afterwards and stays as latency for the whole stream. */
+FILE *ffmpeg_decode_audio_start_opts(const char *input_source, size_t skip_seconds, size_t skip_bytes, bool_t low_latency)
+{
 #ifdef FFMPEG_DECODING
     TRACE_INFO("Start ffmpeg for decoding...\r\n");
 
@@ -615,7 +622,8 @@ FILE *ffmpeg_decode_audio_start_skip(const char *input_source, size_t skip_secon
     int written;
     if (skip_bytes == 0)
     {
-        written = snprintf(ffmpeg_command, sizeof(ffmpeg_command), "ffmpeg -i %s -f s16le -acodec pcm_s16le -ar 48000 -ac 2 -ss %" PRIuSIZE " -", quoted_source, skip_seconds);
+        const char *input_options = low_latency ? "-probesize 32 -analyzeduration 0 -fflags nobuffer " : "";
+        written = snprintf(ffmpeg_command, sizeof(ffmpeg_command), "ffmpeg %s-i %s -f s16le -acodec pcm_s16le -ar 48000 -ac 2 -ss %" PRIuSIZE " -", input_options, quoted_source, skip_seconds);
     }
     else
     {
@@ -735,6 +743,11 @@ error_t ffmpeg_convert(char source[99][PATH_LEN], size_t source_len, size_t *cur
 
 error_t ffmpeg_stream(char source[99][PATH_LEN], size_t source_len, size_t *current_source, const char *target_taf, size_t skip_seconds, bool_t *active, bool_t *sweep, bool_t append, bool_t isStream)
 {
+    return ffmpeg_stream_ex(source, source_len, current_source, target_taf, skip_seconds, active, sweep, append, isStream, false);
+}
+
+error_t ffmpeg_stream_ex(char source[99][PATH_LEN], size_t source_len, size_t *current_source, const char *target_taf, size_t skip_seconds, bool_t *active, bool_t *sweep, bool_t append, bool_t isStream, bool_t low_latency)
+{
     TRACE_INFO("Encode %" PRIuSIZE " sources: \r\n", source_len);
     for (size_t i = 0; i < source_len; i++)
     {
@@ -762,7 +775,7 @@ error_t ffmpeg_stream(char source[99][PATH_LEN], size_t source_len, size_t *curr
         TRACE_INFO(" detected TAF file, skipping %" PRIuSIZE " bytes\r\n", skip_bytes);
     }
 
-    ffmpeg_pipe = ffmpeg_decode_audio_start_skip(source[*current_source], skip_seconds, skip_bytes);
+    ffmpeg_pipe = ffmpeg_decode_audio_start_opts(source[*current_source], skip_seconds, skip_bytes, low_latency);
     if (ffmpeg_pipe == NULL)
     {
         return ERROR_ABORTED;
@@ -814,7 +827,7 @@ error_t ffmpeg_stream(char source[99][PATH_LEN], size_t source_len, size_t *curr
                     skip_bytes = 0x1000;
                     TRACE_INFO(" detected TAF file, skipping %" PRIuSIZE " bytes\r\n", skip_bytes);
                 }
-                ffmpeg_pipe = ffmpeg_decode_audio_start_skip(source[*current_source], skip_seconds, skip_bytes);
+                ffmpeg_pipe = ffmpeg_decode_audio_start_opts(source[*current_source], skip_seconds, skip_bytes, low_latency);
                 if (ffmpeg_pipe == NULL)
                 {
                     error = ERROR_ABORTED;
@@ -904,7 +917,7 @@ void ffmpeg_stream_task(void *param)
     }
     strncpy(source[0], ffmpeg_ctx->source, PATH_LEN - 1);
     source[0][PATH_LEN - 1] = '\0';
-    stream_ctx->error = ffmpeg_stream(source, 1, &stream_ctx->current_source, ffmpeg_ctx->targetFile, ffmpeg_ctx->skip_seconds, &stream_ctx->active, &ffmpeg_ctx->sweep, ffmpeg_ctx->append, true);
+    stream_ctx->error = ffmpeg_stream_ex(source, 1, &stream_ctx->current_source, ffmpeg_ctx->targetFile, ffmpeg_ctx->skip_seconds, &stream_ctx->active, &ffmpeg_ctx->sweep, ffmpeg_ctx->append, true, ffmpeg_ctx->low_latency);
     osFreeMem(source);
     stream_ctx->quit = true;
     osDeleteTask((OsTaskId) OS_SELF_TASK_ID);

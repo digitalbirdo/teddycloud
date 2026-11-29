@@ -1,3 +1,4 @@
+#include "mutex_manager.h"
 #include <time.h>
 #include <stdbool.h>
 #include <string.h>
@@ -625,6 +626,37 @@ tonie_info_t *getTonieInfoForRequest(HttpConnection *connection, const char_t *u
     return tonieInfo;
 }
 
+/* The stream context is per box, so a new request for a box (a range request right after a
+   reconnect, a returning tag) must wait until the previous request's stream task has quit:
+   that request frees the source and target paths the task still uses. */
+static void stream_ctx_claim(stream_ctx_t *stream_ctx)
+{
+    for (int waited_ms = 0;; waited_ms += 50)
+    {
+        mutex_lock(MUTEX_BOX_STATE);
+        if (!stream_ctx->running)
+        {
+            stream_ctx->running = true;
+            mutex_unlock(MUTEX_BOX_STATE);
+            return;
+        }
+        stream_ctx->active = false;
+        mutex_unlock(MUTEX_BOX_STATE);
+        if (waited_ms == 10000)
+        {
+            TRACE_WARNING("Previous stream of this box still running after 10 s, waiting further\r\n");
+        }
+        osDelayTask(50);
+    }
+}
+
+static void stream_ctx_release(stream_ctx_t *stream_ctx)
+{
+    mutex_lock(MUTEX_BOX_STATE);
+    stream_ctx->running = false;
+    mutex_unlock(MUTEX_BOX_STATE);
+}
+
 error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, const char_t *queryString, client_ctx_t *client_ctx, bool_t noPassword, int ruid_begin, cloudapi_t api)
 {
     char ruid[17];
@@ -647,14 +679,23 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         TRACE_INFO("Serve streaming content from %s\r\n", tonieInfo->json._source_resolved);
         connection->response.keepAlive = true;
 
+        /* low-latency tags (live sources such as the audio bridge) start at the live edge:
+           no sweep, a short lead, and a returning box always starts over */
+        bool_t low_latency = tonieInfo->json.stream_low_latency;
+        bool_t sweep = !low_latency && client_ctx->settings->encode.ffmpeg_sweep_startup_buffer;
+        bool_t restart = low_latency || client_ctx->settings->encode.ffmpeg_stream_restart;
+        uint32_t buffer_ms = low_latency ? client_ctx->settings->encode.low_latency_buffer_ms : client_ctx->settings->encode.ffmpeg_stream_buffer_ms;
+
         ffmpeg_stream_ctx_t ffmpeg_ctx;
         ffmpeg_ctx.append = (connection->request.Range.start != 0);
-        ffmpeg_ctx.sweep = client_ctx->settings->encode.ffmpeg_sweep_startup_buffer;
+        ffmpeg_ctx.sweep = sweep;
+        ffmpeg_ctx.low_latency = low_latency;
         ffmpeg_ctx.source = tonieInfo->json._source_resolved;
         ffmpeg_ctx.skip_seconds = tonieInfo->json.skip_seconds;
         ffmpeg_ctx.targetFile = tonieInfo->json._streamFile;
 
         stream_ctx_t *stream_ctx = &client_ctx->state->box.stream_ctx;
+        stream_ctx_claim(stream_ctx);
         stream_ctx->active = false;
         stream_ctx->quit = false;
         stream_ctx->error = NO_ERROR;
@@ -664,7 +705,7 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         stream_ctx->taskParams.stackSize = 10 * 1024;
 
         // The answer sends the box back to offset 0, so anything encoded for it is discarded
-        bool force_restart = client_ctx->settings->encode.ffmpeg_stream_restart &&
+        bool force_restart = restart &&
                              connection->request.Range.start != 0 &&
                              fsFileExists(tonieInfo->json._streamFile);
         if (force_restart)
@@ -683,14 +724,15 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         }
         if (stream_ctx->error == NO_ERROR)
         {
-            if (!force_restart && client_ctx->settings->encode.ffmpeg_sweep_startup_buffer)
+            if (!force_restart && sweep)
             {
                 osDelayTask(client_ctx->settings->encode.ffmpeg_sweep_delay_ms);
             }
 
-            uint32_t delay = force_restart ? 0 : client_ctx->settings->encode.ffmpeg_stream_buffer_ms;
+            uint32_t delay = force_restart ? 0 : buffer_ms;
             TRACE_INFO("Serve streaming content from %s, delay %" PRIu32 "ms\r\n", tonieInfo->json.source, delay);
             ffmpeg_ctx.sweep = false;
+            client_ctx->stream_restart = restart;
 
             osDelayTask(delay);
             error_t response_error = httpSendResponseStream(connection, streamFileRel, true);
@@ -704,6 +746,7 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         {
             osDelayTask(100);
         }
+        stream_ctx_release(stream_ctx);
     }
     else if (tonieInfo->json._source_type == CT_SOURCE_TAP_STREAM)
     {
@@ -719,6 +762,7 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         tap_param.force = false;
 
         stream_ctx_t *stream_ctx = &client_ctx->state->box.stream_ctx;
+        stream_ctx_claim(stream_ctx);
         stream_ctx->active = false;
         stream_ctx->quit = false;
         stream_ctx->error = NO_ERROR;
@@ -752,6 +796,7 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         {
             osDelayTask(100);
         }
+        stream_ctx_release(stream_ctx);
     }
     else if (tonieInfo->exists && tonieInfo->valid && (!tonie_marked || !can_use_cloud))
     {

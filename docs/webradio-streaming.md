@@ -63,6 +63,24 @@ long as the stream runs. Whether that matters depends on the station.
 streaming tags can occupy several times that much on the SD card. Once the
 announced length is reached the box stops and the tag has to be placed again.
 
+## Low-latency tags
+
+Live sources that start at the live edge themselves, such as the audio bridge in `audio-bridge/`, have no
+burst to sweep, and every second of lead is a second of latency for as long as the stream runs. Set
+`"stream_low_latency": true` in such a tag's `content.json`, or post `stream_low_latency=true` to
+`/content/json/set/<ruid>`. For that tag only:
+
+- the startup buffer is never swept,
+- the response starts after `encode.low_latency_buffer_ms` (default `750`) instead of
+  `ffmpeg_stream_buffer_ms`,
+- a returning box always starts over, as with `ffmpeg_stream_restart`, so it never replays its cached
+  prefix,
+- ffmpeg probes the source with `-probesize 32 -analyzeduration 0 -fflags nobuffer`. Whatever ffmpeg buffers
+  while probing would otherwise be encoded in one burst, and the box would stay that far behind (about one
+  second for a WAV over HTTP).
+
+Other tags and the global `encode.*` settings are not affected.
+
 ## Startup latency
 
 Most of the time between placing the tag and hearing audio is the box waking up —

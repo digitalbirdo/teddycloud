@@ -48,6 +48,7 @@ typedef struct
     settings_t *settingsNoOverlay;
     toniebox_state_t *state;
     bool skip_taf_header;
+    bool stream_restart; /* answer range requests on a stream with the real size, so the box starts over */
     bool taf_chapter_split;
     uint32_t taf_chapter_start_offset;
     uint32_t taf_chapter_end_offset;

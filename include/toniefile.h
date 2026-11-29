@@ -42,6 +42,7 @@ typedef struct
     error_t error;
     OsTaskId taskId;
     bool_t quit;
+    bool_t running; /* a request owns this context until its stream task has quit */
     bool_t stop_on_playback_stop;
     OsTaskParameters taskParams;
     void *ctx;
@@ -54,6 +55,7 @@ typedef struct
     char *targetFile;
     bool_t append;
     bool_t sweep;
+    bool_t low_latency;
 } ffmpeg_stream_ctx_t;
 
 toniefile_t *toniefile_create(const char *fullPath, uint32_t audio_id, bool append, int32_t size);
@@ -66,8 +68,10 @@ bool toniefile_is_valid(const char *file_path);
 
 FILE *ffmpeg_decode_audio_start(const char *input_source);
 FILE *ffmpeg_decode_audio_start_skip(const char *input_source, size_t skip_seconds, size_t skip_bytes);
+FILE *ffmpeg_decode_audio_start_opts(const char *input_source, size_t skip_seconds, size_t skip_bytes, bool_t low_latency);
 error_t ffmpeg_decode_audio_end(FILE *ffmpeg_pipe, error_t error);
 error_t ffmpeg_decode_audio(FILE *ffmpeg_pipe, int16_t *buffer, size_t size, size_t *blocks_read);
 error_t ffmpeg_stream(char source[99][PATH_LEN], size_t source_len, size_t *current_source, const char *target_taf, size_t skip_seconds, bool_t *active, bool_t *sweep, bool_t append, bool_t isStream);
+error_t ffmpeg_stream_ex(char source[99][PATH_LEN], size_t source_len, size_t *current_source, const char *target_taf, size_t skip_seconds, bool_t *active, bool_t *sweep, bool_t append, bool_t isStream, bool_t low_latency);
 error_t ffmpeg_convert(char source[99][PATH_LEN], size_t source_len, size_t *current_source, const char *target_taf, size_t skip_seconds);
 void ffmpeg_stream_task(void *param);

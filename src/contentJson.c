@@ -19,6 +19,7 @@ error_t load_content_json(const char *content_path, contentJson_t *content_json,
     content_json->nocloud = false;
     content_json->source = NULL;
     content_json->skip_seconds = 0;
+    content_json->stream_low_latency = false;
     content_json->cache = false;
     content_json->_updated = false;
     content_json->_source_type = CT_SOURCE_NONE;
@@ -78,6 +79,7 @@ error_t load_content_json(const char *content_path, contentJson_t *content_json,
                 content_json->source = jsonGetString(contentJson, "source");
                 content_json->_source_resolved = jsonGetString(contentJson, "source");
                 content_json->skip_seconds = jsonGetUInt32(contentJson, "skip_seconds");
+                content_json->stream_low_latency = jsonGetBool(contentJson, "stream_low_latency");
                 content_json->cache = jsonGetBool(contentJson, "cache");
                 content_json->cloud_ruid = jsonGetString(contentJson, "cloud_ruid");
                 content_json->cloud_auth = jsonGetBytes(contentJson, "cloud_auth", &content_json->cloud_auth_len);
@@ -201,6 +203,7 @@ error_t save_content_json(const char *json_path, contentJson_t *content_json)
     cJSON_AddBoolToObject(contentJson, "nocloud", content_json->nocloud);
     jsonAddStringToObject(contentJson, "source", content_json->source);
     cJSON_AddNumberToObject(contentJson, "skip_seconds", content_json->skip_seconds);
+    cJSON_AddBoolToObject(contentJson, "stream_low_latency", content_json->stream_low_latency);
     cJSON_AddBoolToObject(contentJson, "cache", content_json->cache);
     jsonAddStringToObject(contentJson, "cloud_ruid", content_json->cloud_ruid);
     jsonAddByteArrayToObject(contentJson, "cloud_auth", content_json->cloud_auth, content_json->cloud_auth_len);
