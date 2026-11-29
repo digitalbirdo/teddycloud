@@ -18,7 +18,9 @@ A content request for such a tag starts two things that run concurrently:
 The response announces `encode.stream_max_size` as its content length instead of
 the current file size, so the box keeps downloading as the file grows. When the
 box reports playback stop over RTNL, `stream_ctx.active` is cleared, ffmpeg is
-stopped and the file is closed. One stream can be active per box.
+stopped and the file is closed. One stream can be active per box: a new request
+of the box waits up to 15 s for the previous stream to stop, and is answered
+with 503 if it does not.
 
 ## Why playback is not live
 
@@ -75,6 +77,10 @@ burst to sweep, and every second of lead is a second of latency for as long as t
   `ffmpeg_stream_buffer_ms`,
 - a returning box always starts over, as with `ffmpeg_stream_restart`, so it never replays its cached
   prefix,
+- every box gets its own stream file (`<content>.stream.<overlay>`), so the same tag on two boxes never
+  has two encoders writing one file,
+- ffmpeg gives up after 5 s without data from the source (`-rw_timeout`), so a stalled source ends the
+  stream instead of blocking the box,
 - ffmpeg probes the source with `-probesize 32 -analyzeduration 0 -fflags nobuffer`. Whatever ffmpeg buffers
   while probing would otherwise be encoded in one burst, and the box would stay that far behind (about one
   second for a WAV over HTTP).

@@ -122,3 +122,67 @@ def test_status_online_requests_resync():
 
 def test_topic_filters_include_status():
     assert "tc/status" in topic_filters("tc")
+
+
+def ev(box, seq, uid):
+    return {"seq": seq, "box": box, "tag_uid": uid or "", "tag_valid": bool(uid), "playback": False}
+
+
+def test_out_of_order_events_of_different_boxes_both_applied():
+    t = BoxStateTracker()
+    assert t.apply_state_event("boxB", ev("boxB", 6, "E0040350130F0001")) is True
+    assert t.apply_state_event("boxA", ev("boxA", 5, "E0040350130F8C3D")) is True
+    assert t.boxes["boxA"].tag_uid == "E0040350130F8C3D"
+    assert t.apply_state_event("boxA", ev("boxA", 4, None)) is False
+
+
+def test_snapshot_seq_applies_to_every_known_box():
+    t = BoxStateTracker()
+    t.apply_state_event("boxA", ev("boxA", 7, "E0040350130F8C3D"))
+    t.apply_snapshot(snap(9, ("boxB", None)))
+    assert t.apply_state_event("boxA", ev("boxA", 8, None)) is False
+
+
+def test_reset_seq_accepts_events_of_restarted_teddycloud():
+    t = BoxStateTracker()
+    t.apply_snapshot(snap(500, ("box1", "E0040350130F8C3D")))
+    t.reset_seq()
+    assert t.apply_state_event("box1", ev("box1", 1, None)) is True
+    assert t.boxes["box1"].tag_uid is None
+
+
+@pytest.mark.parametrize("payload", [b"5", b"[1]", b'"x"', b"null", b'{"seq": "x"}'])
+def test_malformed_state_payload_is_ignored(payload):
+    from teddy_audio_bridge.teddycloud import handle_message
+
+    t = BoxStateTracker()
+    assert handle_message("tc", t, "tc/box/b1/State", payload) is None
+    assert t.boxes == {}
+
+
+class FlakyApi:
+    def __init__(self, failures):
+        self.failures, self.calls = failures, 0
+
+    async def get_box_state(self):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise ConnectionRefusedError("not up yet")
+        return Snapshot(seq=1, boxes=[{"box": "b1", "tag_uid": "E0040350130F8C3D", "tag_valid": True}])
+
+
+async def test_resync_retries_until_snapshot_succeeds():
+    from teddy_audio_bridge.teddycloud import resync_with_retry
+
+    t = BoxStateTracker()
+    api = FlakyApi(failures=2)
+    await resync_with_retry(t, api, delays=(0, 0, 0))
+    assert api.calls == 3 and t.boxes["b1"].tag_uid == "E0040350130F8C3D"
+
+
+async def test_resync_gives_up_after_delays_without_raising():
+    from teddy_audio_bridge.teddycloud import resync_with_retry
+
+    api = FlakyApi(failures=99)
+    assert await resync_with_retry(BoxStateTracker(), api, delays=(0, 0)) is False
+    assert api.calls == 3

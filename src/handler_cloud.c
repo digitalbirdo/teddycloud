@@ -1,4 +1,5 @@
 #include "mutex_manager.h"
+#include "toniebox_state.h"
 #include <time.h>
 #include <stdbool.h>
 #include <string.h>
@@ -629,25 +630,35 @@ tonie_info_t *getTonieInfoForRequest(HttpConnection *connection, const char_t *u
 /* The stream context is per box, so a new request for a box (a range request right after a
    reconnect, a returning tag) must wait until the previous request's stream task has quit:
    that request frees the source and target paths the task still uses. */
-static void stream_ctx_claim(stream_ctx_t *stream_ctx)
+#define STREAM_CLAIM_TIMEOUT_MS 15000
+
+static bool stream_ctx_claim(stream_ctx_t *stream_ctx)
 {
-    for (int waited_ms = 0;; waited_ms += 50)
+    for (int waited_ms = 0; waited_ms < STREAM_CLAIM_TIMEOUT_MS; waited_ms += 50)
     {
         mutex_lock(MUTEX_BOX_STATE);
         if (!stream_ctx->running)
         {
             stream_ctx->running = true;
             mutex_unlock(MUTEX_BOX_STATE);
-            return;
+            return true;
         }
         stream_ctx->active = false;
         mutex_unlock(MUTEX_BOX_STATE);
-        if (waited_ms == 10000)
-        {
-            TRACE_WARNING("Previous stream of this box still running after 10 s, waiting further\r\n");
-        }
         osDelayTask(50);
     }
+    TRACE_WARNING("Previous stream of this box did not stop within %d ms, refusing the new one\r\n", STREAM_CLAIM_TIMEOUT_MS);
+    return false;
+}
+
+static error_t stream_busy_response(HttpConnection *connection)
+{
+    static const char_t msg[] = "stream busy";
+    httpInitResponseHeader(connection);
+    connection->response.statusCode = 503;
+    connection->response.contentType = "text/plain";
+    connection->response.contentLength = sizeof(msg) - 1;
+    return httpWriteResponse(connection, (void *)msg, connection->response.contentLength, false);
 }
 
 static void stream_ctx_release(stream_ctx_t *stream_ctx)
@@ -675,7 +686,12 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
     bool can_use_cloud = !(!client_ctx->settings->cloud.enabled || (api == V2_CONTENT && !client_ctx->settings->cloud.enableV2Content) || (tonieInfo->json.nocloud && !tonieInfo->json.cloud_override));
     if (tonieInfo->json._source_type == CT_SOURCE_STREAM)
     {
-        char *streamFileRel = &tonieInfo->json._streamFile[osStrlen(client_ctx->settings->internal.datadirfull)];
+        /* Low-latency tags are live: every box gets its own stream file, so the same figure on two
+           boxes never has two encoders writing one file. Other tags keep the shared file. */
+        char *streamFile = tonieInfo->json.stream_low_latency
+                               ? custom_asprintf("%s.%" PRIu8, tonieInfo->json._streamFile, tbs_overlay_id(client_ctx->state))
+                               : strdup(tonieInfo->json._streamFile);
+        char *streamFileRel = &streamFile[osStrlen(client_ctx->settings->internal.datadirfull)];
         TRACE_INFO("Serve streaming content from %s\r\n", tonieInfo->json._source_resolved);
         connection->response.keepAlive = true;
 
@@ -692,10 +708,15 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         ffmpeg_ctx.low_latency = low_latency;
         ffmpeg_ctx.source = tonieInfo->json._source_resolved;
         ffmpeg_ctx.skip_seconds = tonieInfo->json.skip_seconds;
-        ffmpeg_ctx.targetFile = tonieInfo->json._streamFile;
+        ffmpeg_ctx.targetFile = streamFile;
 
         stream_ctx_t *stream_ctx = &client_ctx->state->box.stream_ctx;
-        stream_ctx_claim(stream_ctx);
+        if (!stream_ctx_claim(stream_ctx))
+        {
+            osFreeMem(streamFile);
+            freeTonieInfo(tonieInfo);
+            return stream_busy_response(connection);
+        }
         stream_ctx->active = false;
         stream_ctx->quit = false;
         stream_ctx->error = NO_ERROR;
@@ -707,7 +728,7 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         // The answer sends the box back to offset 0, so anything encoded for it is discarded
         bool force_restart = restart &&
                              connection->request.Range.start != 0 &&
-                             fsFileExists(tonieInfo->json._streamFile);
+                             fsFileExists(streamFile);
         if (force_restart)
         {
             TRACE_INFO("Range request on stream, letting box restart from the beginning\r\n");
@@ -747,6 +768,7 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
             osDelayTask(100);
         }
         stream_ctx_release(stream_ctx);
+        osFreeMem(streamFile);
     }
     else if (tonieInfo->json._source_type == CT_SOURCE_TAP_STREAM)
     {
@@ -762,7 +784,11 @@ error_t handleCloudContentExt(HttpConnection *connection, const char_t *uri, con
         tap_param.force = false;
 
         stream_ctx_t *stream_ctx = &client_ctx->state->box.stream_ctx;
-        stream_ctx_claim(stream_ctx);
+        if (!stream_ctx_claim(stream_ctx))
+        {
+            freeTonieInfo(tonieInfo);
+            return stream_busy_response(connection);
+        }
         stream_ctx->active = false;
         stream_ctx->quit = false;
         stream_ctx->error = NO_ERROR;

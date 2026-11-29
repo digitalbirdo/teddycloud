@@ -44,11 +44,12 @@ events and is not retained.
 
 ## Resync
 
-1. Subscribe to `<mqtt.topic>/box/+/State`.
-2. Fetch `/api/boxState` and apply it.
-3. Apply only `State` events whose `seq` is greater than the last one applied, and drop the rest: they
-   are already part of the snapshot.
+1. Subscribe to `<mqtt.topic>/box/+/State` and `<mqtt.topic>/status`.
+2. Fetch `/api/boxState` and apply it. Every box, listed or not, is now at the snapshot's `seq`.
+3. Apply a `State` event only if its `seq` is greater than the last one applied **for that box**. MQTT does
+   not order messages of different topics, so two boxes' events can arrive in either order.
 
-The sequence number starts at 0 every time TeddyCloud starts. If a client sees the snapshot's `seq` lower
-than the last one it applied, TeddyCloud restarted: the client should drop its state and apply the
-snapshot.
+The sequence number starts at 0 every time TeddyCloud starts. When `<mqtt.topic>/status` turns `online`,
+drop the per-box sequence numbers and fetch a new snapshot, retrying until TeddyCloud's web server is up.
+TeddyCloud drops box events when its MQTT send buffer is full, so it is worth refetching the snapshot
+every few minutes as well.

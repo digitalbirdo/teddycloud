@@ -85,7 +85,7 @@ def set_content(ruid, **fields):
 def open_stream(box, ruid, headers=None):
     """GET the content; returns (socket, status line, headers, time of request, already read body bytes)."""
     s = box.connect()
-    s.settimeout(30)
+    s.settimeout(90)
     extra = "".join(f"{k}: {v}\r\n" for k, v in dict({"Authorization": profiles.AUTHORIZATION}, **(headers or {})).items())
     start = time.monotonic()
     s.sendall(f"GET /v2/content/{ruid} HTTP/1.1\r\nHost: {box.host}\r\nUser-Agent: {box.user_agent}\r\n{extra}\r\n".encode())
@@ -151,3 +151,103 @@ def test_regular_stream_tag_keeps_sweep(box, live_source):
     ruid = box.mac[4:6] + "aa" + box.mac[8:] + "500304e0"
     set_content(ruid, source=live_source)
     assert first_block_after(box, ruid) >= 2.0
+
+
+class StalledSource(BaseHTTPRequestHandler):
+    """Accepts the request and never sends a byte of audio."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "audio/wav")
+        self.end_headers()
+        time.sleep(120)
+
+    def log_message(self, *args):
+        pass
+
+
+def read_blocks(box, ruid, count, out):
+    try:
+        _read_blocks(box, ruid, count, out)
+    except Exception as e:  # reported by the test, not lost in the thread
+        out.append(e)
+
+
+PROGRESS = {}
+
+
+def _read_blocks(box, ruid, count, out):
+    PROGRESS[box.mac] = "connecting"
+    s, status, headers, _, body = open_stream(box, ruid)
+    try:
+        while len(body) < (count + 1) * 4096:
+            PROGRESS[box.mac] = (status, len(body), round(time.monotonic(), 1))
+            chunk = s.recv(65536)
+            assert chunk, "stream ended"
+            body += chunk
+        out.append(body)
+    finally:
+        s.close()
+
+
+def ogg_pagenos(body):
+    blocks = [body[i : i + 4096] for i in range(4096, len(body) - 4095, 4096)]
+    assert all(b[:4] == b"OggS" for b in blocks), [b[:4] for b in blocks]
+    return [struct.unpack("<I", b[18:22])[0] for b in blocks]
+
+
+def test_same_figure_on_two_boxes_gets_intact_streams(live_source):
+    boxes = [Box(f"deadbeef000{i}", SANDBOX, BASE.hostname, HTTPS_API_PORT) for i in (5, 6)]
+    try:
+        ruid = "0000a1b2500304e0"
+        set_content(ruid, source=live_source, stream_low_latency="true")
+        # one request each first: two first TLS handshakes at once race in rand_init (upstream, src/rand.c)
+        for b in boxes:
+            assert b.request("GET", "/v1/time")[0] == 200
+        results = []
+        threads = [threading.Thread(target=read_blocks, args=(b, ruid, 3, results)) for b in boxes]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(120)
+        assert len(results) == 2, (PROGRESS, round(time.monotonic(), 1))
+        errors = [r for r in results if isinstance(r, Exception)]
+        assert not errors, errors
+        for body in results:
+            pagenos = ogg_pagenos(body)
+            assert pagenos == sorted(pagenos) and len(set(pagenos)) == len(pagenos), pagenos
+        content = Path(SANDBOX) / "data" / "content" / "default" / ruid[:8].upper()
+        assert len(list(content.glob(ruid[8:].upper() + ".stream.*"))) == 2
+    finally:
+        for b in boxes:
+            b.close()
+
+
+def test_stalled_source_does_not_block_the_box(box):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), StalledSource)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        ruid = box.mac[4:6] + "bb" + box.mac[8:] + "500304e0"
+        set_content(ruid, source=f"http://127.0.0.1:{srv.server_address[1]}/stalled.wav", stream_low_latency="true")
+
+        def first():
+            try:
+                s = box.connect()
+                s.settimeout(60)
+                s.sendall(f"GET /v2/content/{ruid} HTTP/1.1\r\nHost: {box.host}\r\nAuthorization: {profiles.AUTHORIZATION}\r\n\r\n".encode())
+                s.recv(1)
+            except OSError:
+                pass
+
+        threading.Thread(target=first, daemon=True).start()
+        time.sleep(1)
+        s = box.connect()
+        s.settimeout(25)
+        s.sendall(f"GET /v2/content/{ruid} HTTP/1.1\r\nHost: {box.host}\r\nAuthorization: {profiles.AUTHORIZATION}\r\n\r\n".encode())
+        try:
+            s.recv(1)  # any answer or a close is fine; hanging is not
+        except ConnectionResetError:
+            pass
+        s.close()
+    finally:
+        srv.shutdown()

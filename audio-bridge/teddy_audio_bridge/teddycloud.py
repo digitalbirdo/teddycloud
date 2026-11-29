@@ -100,18 +100,29 @@ class BoxStateTracker:
         return uid if entry.get("tag_valid") and _UID.match(uid) else None
 
     def apply_snapshot(self, snap: Snapshot) -> None:
-        # the snapshot is authoritative, also when its seq is lower: TeddyCloud restarted and counts from 0
+        # the snapshot is authoritative, also when its seq is lower: TeddyCloud restarted and counts from 0.
+        # Every known box gets the snapshot's seq: older events of any box are part of the snapshot.
         self.last_seq = snap.seq
+        for state in self.boxes.values():
+            state.seq = snap.seq
         for entry in snap.boxes:
             box = entry["box"]
             self._state_boxes.add(box)
             self._set(box, self._uid_of(entry), bool(entry.get("playback")), snap.seq)
 
+    def reset_seq(self) -> None:
+        """TeddyCloud (re)started: its sequence numbers start over."""
+        self.last_seq = 0
+        for state in self.boxes.values():
+            state.seq = 0
+
     def apply_state_event(self, box: str, data: dict) -> bool:
+        # compared per box: MQTT does not order messages of different topics
         seq = int(data.get("seq", 0))
-        if seq <= self.last_seq:
+        state = self.boxes.get(box)
+        if state is not None and seq <= state.seq:
             return False
-        self.last_seq = seq
+        self.last_seq = max(self.last_seq, seq)
         self._state_boxes.add(box)
         self._set(box, self._uid_of(data), bool(data.get("playback")), seq)
         return True
@@ -175,6 +186,10 @@ class TeddyCloudApi:
         await self._request("POST", f"/content/json/set/{ruid(uid)}", data=fields)
 
 
+RESYNC_DELAYS = (1, 2, 5, 10, 30)
+RESYNC_INTERVAL = 300
+
+
 async def run_state_client(cfg: Config, tracker: BoxStateTracker, api: TeddyCloudApi) -> None:
     import aiomqtt
 
@@ -185,21 +200,51 @@ async def run_state_client(cfg: Config, tracker: BoxStateTracker, api: TeddyClou
                 for f in topic_filters(m.prefix):
                     await client.subscribe(f)
                 # subscribe first, then snapshot: events older than the snapshot are dropped by seq
-                await resync(tracker, api)
-                async for msg in client.messages:
-                    if handle_message(cfg.mqtt.prefix, tracker, str(msg.topic), msg.payload) == "resync":
-                        log.info("TeddyCloud came online, resyncing box state")
-                        await resync(tracker, api)
+                need_resync = asyncio.Event()
+                need_resync.set()
+                worker = asyncio.create_task(resync_worker(tracker, api, need_resync))
+                try:
+                    async for msg in client.messages:
+                        try:
+                            action = handle_message(m.prefix, tracker, str(msg.topic), msg.payload)
+                        except Exception:
+                            log.exception("failed to handle MQTT message on %s", msg.topic)
+                            continue
+                        if action == "resync":
+                            log.info("TeddyCloud came online, resyncing box state")
+                            tracker.reset_seq()
+                            need_resync.set()
+                finally:
+                    worker.cancel()
         except aiomqtt.MqttError as e:
             log.warning("MQTT connection lost (%s), reconnecting in 5 s", e)
             await asyncio.sleep(5)
 
 
-async def resync(tracker: BoxStateTracker, api: TeddyCloudApi) -> None:
-    try:
-        tracker.apply_snapshot(await api.get_box_state())
-    except Exception as e:  # upstream TeddyCloud has no /api/boxState
-        log.warning("box state snapshot unavailable (%s); following tag events only", e)
+async def resync_worker(tracker: BoxStateTracker, api: TeddyCloudApi, need_resync: asyncio.Event) -> None:
+    """Fetches a snapshot when asked and every RESYNC_INTERVAL s: TeddyCloud drops MQTT events when its
+    send buffer is full, and nothing else would repair such a loss."""
+    while True:
+        try:
+            await asyncio.wait_for(need_resync.wait(), RESYNC_INTERVAL)
+        except asyncio.TimeoutError:
+            pass
+        need_resync.clear()
+        await resync_with_retry(tracker, api)
+
+
+async def resync_with_retry(tracker: BoxStateTracker, api: TeddyCloudApi, delays=RESYNC_DELAYS) -> bool:
+    for delay in (*delays, None):
+        try:
+            tracker.apply_snapshot(await api.get_box_state())
+            return True
+        except Exception as e:  # TeddyCloud still starting, auth failing, or upstream without /api/boxState
+            if delay is None:
+                log.warning("box state snapshot unavailable (%s); following events only until the next resync", e)
+                return False
+            log.info("box state snapshot failed (%s), retrying in %s s", e, delay)
+            await asyncio.sleep(delay)
+    return False
 
 
 def handle_message(prefix: str, tracker: BoxStateTracker, topic: str, payload: bytes | str) -> str | None:
@@ -213,9 +258,12 @@ def handle_message(prefix: str, tracker: BoxStateTracker, topic: str, payload: b
     box, item = parsed
     if item == "State":
         try:
-            tracker.apply_state_event(box, json.loads(text))
-        except (ValueError, TypeError):
-            log.warning("box %s: bad State payload %r", box, text)
+            data = json.loads(text)
+            if not isinstance(data, dict):
+                raise ValueError("not an object")
+            tracker.apply_state_event(box, data)
+        except (ValueError, TypeError) as e:
+            log.warning("box %s: bad State payload %r (%s)", box, text, e)
     elif item == "TagValid":
         tracker.apply_tag_event(box, text)
     return None

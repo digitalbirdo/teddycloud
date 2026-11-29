@@ -622,7 +622,8 @@ FILE *ffmpeg_decode_audio_start_opts(const char *input_source, size_t skip_secon
     int written;
     if (skip_bytes == 0)
     {
-        const char *input_options = low_latency ? "-probesize 32 -analyzeduration 0 -fflags nobuffer " : "";
+        /* -rw_timeout: a live source that stops sending must end the stream, not block it forever */
+        const char *input_options = low_latency ? "-probesize 32 -analyzeduration 0 -fflags nobuffer -rw_timeout 5000000 " : "";
         written = snprintf(ffmpeg_command, sizeof(ffmpeg_command), "ffmpeg %s-i %s -f s16le -acodec pcm_s16le -ar 48000 -ac 2 -ss %" PRIuSIZE " -", input_options, quoted_source, skip_seconds);
     }
     else
