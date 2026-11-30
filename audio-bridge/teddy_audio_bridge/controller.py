@@ -50,14 +50,15 @@ class Controller:
         state = self.tracker.boxes.get(box)
         uid = state.tag_uid if state else None
         player_id = self.figure_to_player.get(uid) if uid else None
-        if player_id is None:
+        # what TeddyCloud actually reads counts: a configured figure may name a Spotify URL in its source
+        if player_id is not None and self.players[player_id].stats.readers > 0:
+            source = self.players[player_id].stats.active_source
+        else:
             url_player = self.players.get(URL_PLAYER_ID)
             if url_player is None or url_player.stats.readers == 0:
                 log.info("box %s: knock, but nothing the bridge plays there", box)
                 return
             player_id, source = URL_PLAYER_ID, "spotify"
-        else:
-            source = self.players[player_id].stats.active_source
         skip = self.skips.get(player_id, source)
         if skip is None:
             log.info("box %s: %s can't skip on %s", box, source, player_id)

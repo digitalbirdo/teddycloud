@@ -47,6 +47,7 @@ async def test_skip_goes_to_the_active_source_of_the_boxs_player():
     skips.register("p1", "spotify", rec("spotify"))
     skips.register("p1", "sendspin", rec("sendspin"))
     tracker.apply_tag_event("b1", A)
+    players["p1"].subscribe()  # TeddyCloud reads this player
     players["p1"].write(b"\x01\x00" * 1920, source="sendspin")
     await ctl.on_gesture_async("b1", "next")
     players["p1"].write(b"\x01\x00" * 1920, source="spotify")  # spotify takes over
@@ -58,6 +59,7 @@ async def test_source_without_skip_is_ignored(caplog):
     caplog.set_level("INFO")
     players, tracker, skips, ctl = setup()
     tracker.apply_tag_event("b1", A)
+    players["p1"].subscribe()  # TeddyCloud reads this player
     players["p1"].write(b"\x01\x00" * 1920, source="airplay")
     await ctl.on_gesture_async("b1", "next")  # no error
     assert "airplay" in caplog.text
@@ -84,6 +86,7 @@ async def test_failing_skip_is_logged(caplog):
 
     skips.register("p1", "spotify", boom)
     tracker.apply_tag_event("b1", A)
+    players["p1"].subscribe()  # TeddyCloud reads this player
     players["p1"].write(b"\x01\x00" * 1920, source="spotify")
     await ctl.on_gesture_async("b1", "next")
     assert "go-librespot down" in caplog.text
@@ -95,6 +98,7 @@ def test_gesture_listener_schedules_skip():
         rec = Recorder()
         skips.register("p1", "spotify", rec("spotify"))
         tracker.apply_tag_event("b1", A)
+        players["p1"].subscribe()  # TeddyCloud reads this player
         players["p1"].write(b"\x01\x00" * 1920, source="spotify")
         handle_message("tc", tracker, "tc/box/b1/KnockForward", b'{"event_type": "triggered"}')
         await asyncio.sleep(0.05)
@@ -158,3 +162,17 @@ async def test_sendspin_client_can_control_and_registers_skip(tmp_path):
     await skips.get("a", "sendspin")("next")
     await skips.get("a", "sendspin")("previous")
     assert sent == [MediaCommand.NEXT, MediaCommand.PREVIOUS]
+
+
+async def test_configured_figure_streaming_a_spotify_url_skips_the_url_player():
+    """The figure is a configured player but its content.json now names a Spotify URL: TeddyCloud reads the
+    URL player, not the configured one."""
+    players, tracker, skips, ctl = setup()
+    rec = Recorder()
+    skips.register("spotify-url", "spotify", rec("url"))
+    skips.register("p1", "spotify", rec("p1"))
+    tracker.apply_tag_event("b1", A)  # configured for p1, which nobody reads
+    reader = players["spotify-url"].subscribe()
+    await ctl.on_gesture_async("b1", "next")
+    reader.close()
+    assert rec.calls == [("url", "next")]
