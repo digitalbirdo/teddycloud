@@ -27,7 +27,7 @@ async def run_tone(player: Player, freq: float) -> None:
     pos = 0
     deadline = time.monotonic()
     while True:
-        player.write(tone_chunk(freq, pos, frames))
+        player.write(tone_chunk(freq, pos, frames), source="tone")
         pos = (pos + frames) % pcm.RATE
         deadline += interval
         await asyncio.sleep(max(deadline - time.monotonic(), 0))

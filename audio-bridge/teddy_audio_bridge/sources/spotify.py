@@ -83,7 +83,7 @@ async def _read_fifo(player: Player, path: Path) -> None:
     resampler = Resampler()
     try:
         while chunk := await reader.read(READ_SIZE):
-            player.write(resampler.feed(chunk))
+            player.write(resampler.feed(chunk), source="spotify")
     finally:
         transport.close()
         os.close(keepalive)

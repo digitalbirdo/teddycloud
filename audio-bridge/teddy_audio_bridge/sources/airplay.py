@@ -121,7 +121,7 @@ async def run_instance(player: Player, inst: Instance, command: list[str], env: 
         resampler = Resampler()
         try:
             while chunk := await proc.stdout.read(READ_SIZE):
-                player.write(resampler.feed(chunk))
+                player.write(resampler.feed(chunk), source="airplay")
             code = await proc.wait()
         except asyncio.CancelledError:
             await _stop(proc)
@@ -139,8 +139,10 @@ async def run_instance(player: Player, inst: Instance, command: list[str], env: 
 async def _log_stderr(inst: Instance, proc) -> None:
     while line := await proc.stderr.readline():
         text = line.decode(errors="replace").rstrip()
-        # D-Bus and MPRIS are not available without a system bus, which is expected
-        if ("fatal" in text or "warning" in text) and "on the system bus" not in text:
+        # expected without Avahi and a system bus: D-Bus/MPRIS, and the remote-control browser the
+        # Avahi stub declines (repeated every 2 s while a sender is connected)
+        expected = "on the system bus" in text or "avahi service browser" in text
+        if ("fatal" in text or "warning" in text) and not expected:
             log.warning("airplay %s: %s", inst.name, text)
         else:
             log.debug("airplay %s: %s", inst.name, text)

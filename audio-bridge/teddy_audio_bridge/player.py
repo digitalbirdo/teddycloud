@@ -13,6 +13,8 @@ from . import pcm
 log = logging.getLogger(__name__)
 
 READER_QUEUE_TICKS = 5
+# a source that sent no audible audio for this long gives up the player to another source
+SWITCH_IDLE_S = 1.0
 
 
 @dataclass
@@ -23,6 +25,9 @@ class PlayerStats:
     readers: int = 0
     generation: int = 0
     buffered_bytes: int = 0
+    active_source: str | None = None
+    muted_bytes: int = 0
+    switches: int = 0
 
     @property
     def buffer_ms(self) -> int:
@@ -36,6 +41,9 @@ class PlayerStats:
             "readers": self.readers,
             "generation": self.generation,
             "buffer_ms": self.buffer_ms,
+            "active_source": self.active_source,
+            "muted_bytes": self.muted_bytes,
+            "switches": self.switches,
         }
 
 
@@ -84,12 +92,42 @@ class Player:
         self._partial = b""
         self._readers: list[Reader] = []
         self._task: asyncio.Task | None = None
+        self._last_audible: dict[str, float] = {}
 
     @property
     def generation(self) -> int:
         return self.stats.generation
 
-    def write(self, data: bytes) -> None:
+    def _admit(self, data: bytes, source: str) -> bool:
+        """Several sources can feed one player (AirPlay, Spotify, Sendspin). The one that started playing
+        last wins and the others are muted; silence neither takes the player nor keeps it."""
+        now = self.clock()
+        audible = bool(data.strip(b"\0"))
+        previous = self._last_audible.get(source)
+        if audible:
+            self._last_audible[source] = now
+        active = self.stats.active_source
+        if source == active:
+            return True
+        if not audible:
+            return False
+        active_idle = active is None or now - self._last_audible.get(active, float("-inf")) > SWITCH_IDLE_S
+        newly_started = previous is None or now - previous > SWITCH_IDLE_S
+        if active_idle or newly_started:
+            if active is not None:
+                log.info("player %s: %s takes over from %s", self.id, source, active)
+                self.stats.switches += 1
+            self.stats.active_source = source
+            # the previous source's queued audio must not play after the switch
+            self._buf.clear()
+            self._partial = b""
+            return True
+        return False
+
+    def write(self, data: bytes, source: str = "default") -> None:
+        if not self._admit(data, source):
+            self.stats.muted_bytes += len(data)
+            return
         data = self._partial + data
         whole = len(data) - len(data) % pcm.FRAME_BYTES
         self._partial = data[whole:]

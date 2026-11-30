@@ -157,7 +157,7 @@ class _PlayerSink:
                 continue
             gain = volume_gain(self.volume, self.muted)
             for data in self.scheduler.due(self.client.now_us()):
-                self.player.write(apply_gain(data, gain))
+                self.player.write(apply_gain(data, gain), source="sendspin")
 
 
 async def build_client(inst: Instance, state_dir: Path, player: Player, sink: _PlayerSink | None = None):
