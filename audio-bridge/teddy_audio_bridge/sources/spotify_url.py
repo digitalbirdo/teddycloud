@@ -63,6 +63,10 @@ class LibrespotApi:
     async def resume(self) -> None:
         await self._post("/player/resume")
 
+    async def skip(self, action: str) -> None:
+        """action "next" or "previous"."""
+        await self._post("/player/next" if action == "next" else "/player/prev")
+
 
 class UrlStreams:
     """Starts, pauses and resumes the URL player as TeddyCloud opens and closes its streams."""

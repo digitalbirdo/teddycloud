@@ -175,7 +175,8 @@ async def build_client(inst: Instance, state_dir: Path, player: Player, sink: _P
     return SendspinClient(
         identity=load_identity(state_dir / "identity.json"),
         client_name=inst.name,
-        roles=[Roles.PLAYER],
+        # controller: knocks on the box send next/previous to the server
+        roles=[Roles.PLAYER, Roles.CONTROLLER],
         pairing_store=await FileClientPairingStore.open(state_dir / "pairing-store.json"),
         pairing_support=PairingSupport(pairing_code_display=show_pairing_code),
         player_support=ClientHelloPlayerSupport(
@@ -190,12 +191,23 @@ async def build_client(inst: Instance, state_dir: Path, player: Player, sink: _P
     )
 
 
-async def run_instance(player: Player, inst: Instance, state_dir: Path) -> None:
+def register_skip(skips, player_id: str, client) -> None:
+    from aiosendspin.models.types import MediaCommand
+
+    async def skip(action: str) -> None:
+        await client.send_group_command(MediaCommand.NEXT if action == "next" else MediaCommand.PREVIOUS)
+
+    skips.register(player_id, "sendspin", skip)
+
+
+async def run_instance(player: Player, inst: Instance, state_dir: Path, skips=None) -> None:
     from aiosendspin.client import ClientListener
 
     sink = _PlayerSink(inst, player)
     client = await build_client(inst, state_dir / inst.player_id, player, sink)
     sink.client = client
+    if skips is not None:
+        register_skip(skips, inst.player_id, client)
     client.add_audio_chunk_listener(sink.on_audio_chunk)
     client.add_stream_start_listener(sink.on_stream_reset)
     client.add_stream_clear_listener(sink.on_stream_reset)
@@ -240,6 +252,6 @@ async def _bounded(coro, what: str, inst: Instance) -> None:
         log.exception("sendspin %s: %s failed", inst.name, what)
 
 
-async def run_sendspin(cfg: Config, players: dict[str, Player]) -> None:
+async def run_sendspin(cfg: Config, players: dict[str, Player], skips=None) -> None:
     state_dir = Path(cfg.sendspin.state_dir)
-    await asyncio.gather(*(run_instance(players[i.player_id], i, state_dir) for i in instances(cfg)))
+    await asyncio.gather(*(run_instance(players[i.player_id], i, state_dir, skips) for i in instances(cfg)))

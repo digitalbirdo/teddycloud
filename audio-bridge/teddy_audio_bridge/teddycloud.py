@@ -39,7 +39,16 @@ def parse_tag_payload(payload: str) -> tuple[Literal["placed", "removed", "clear
 
 def topic_filters(prefix: str) -> list[str]:
     # <prefix>/status is TeddyCloud's online/offline (last will) topic: "online" after a (re)start
-    return [f"{prefix}/box/+/State", f"{prefix}/box/+/TagValid", f"{prefix}/status"]
+    return [
+        f"{prefix}/box/+/State",
+        f"{prefix}/box/+/TagValid",
+        f"{prefix}/box/+/KnockForward",
+        f"{prefix}/box/+/KnockBackward",
+        f"{prefix}/status",
+    ]
+
+
+GESTURES = {"KnockForward": "next", "KnockBackward": "previous"}
 
 
 def topic_box_item(prefix: str, topic: str) -> tuple[str, str] | None:
@@ -76,6 +85,7 @@ class BoxStateTracker:
     boxes: dict[str, BoxState] = field(default_factory=dict)
     last_seq: int = 0
     _listeners: list[ChangeListener] = field(default_factory=list)
+    _gesture_listeners: list = field(default_factory=list)
     _state_boxes: set[str] = field(default_factory=set)
 
     def __post_init__(self):
@@ -84,6 +94,15 @@ class BoxStateTracker:
 
     def add_listener(self, listener: ChangeListener) -> None:
         self._listeners.append(listener)
+
+    def add_gesture_listener(self, listener) -> None:
+        """listener(box, action) with action "next" or "previous"."""
+        self._gesture_listeners.append(listener)
+
+    def gesture(self, box: str, action: str) -> None:
+        log.info("box %s: knock -> %s", box, action)
+        for listener in self._gesture_listeners:
+            listener(box, action)
 
     def _set(self, box: str, uid: str | None, playback: bool | None = None, seq: int | None = None) -> None:
         state = self.boxes.setdefault(box, BoxState(box))
@@ -279,4 +298,6 @@ def handle_message(prefix: str, tracker: BoxStateTracker, topic: str, payload: b
             log.warning("box %s: bad State payload %r (%s)", box, text, e)
     elif item == "TagValid":
         tracker.apply_tag_event(box, text)
+    elif item in GESTURES and "triggered" in text:
+        tracker.gesture(box, GESTURES[item])
     return None

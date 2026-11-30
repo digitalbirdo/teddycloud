@@ -123,6 +123,13 @@ Assistant finds over mDNS. Queue, playlists and next/previous all stay in Music 
 - The identity Music Assistant knows the player by is kept in `sendspin.state_dir`. Losing it makes the
   player show up as a new one.
 
+## Knocking to skip
+
+Knocking the box forward skips to the next track, knocking backward to the previous one, on whatever the
+box plays: Spotify (a figure's Spotify URL or the Spotify Connect speaker) or Music Assistant. The bridge
+gets the knocks from TeddyCloud's `KnockForward`/`KnockBackward` MQTT events. AirPlay can't be skipped
+this way: its remote control needs the Avahi browser the stub declines.
+
 ## Security
 
 The stream endpoint has no authentication. With the host network that AirPlay needs, firewall port 8800

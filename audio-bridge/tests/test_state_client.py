@@ -24,7 +24,13 @@ def test_ruid():
 
 
 def test_custom_prefix():
-    assert topic_filters("tc/home") == ["tc/home/box/+/State", "tc/home/box/+/TagValid", "tc/home/status"]
+    assert topic_filters("tc/home") == [
+        "tc/home/box/+/State",
+        "tc/home/box/+/TagValid",
+        "tc/home/box/+/KnockForward",
+        "tc/home/box/+/KnockBackward",
+        "tc/home/status",
+    ]
     assert topic_box_item("tc/home", "tc/home/box/abc123/TagValid") == ("abc123", "TagValid")
     assert topic_box_item("tc/home", "teddyCloud/box/abc123/TagValid") is None
 

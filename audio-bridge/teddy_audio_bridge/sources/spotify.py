@@ -256,13 +256,23 @@ async def _stop(proc) -> None:
         await proc.wait()
 
 
-async def run_spotify(cfg: Config, players: dict[str, Player]) -> None:
+def register_skips(cfg: Config, skips) -> None:
+    """Knocks on the box skip tracks through go-librespot's API."""
+    from .spotify_url import LibrespotApi
+
+    for inst in instances(cfg):
+        skips.register(inst.player_id, "spotify", LibrespotApi(inst.api_port).skip)
+
+
+async def run_spotify(cfg: Config, players: dict[str, Player], skips=None) -> None:
     from zeroconf.asyncio import AsyncZeroconf
 
     from .airplay import default_address
 
     s = cfg.spotify
     insts = instances(cfg)
+    if skips is not None:
+        register_skips(cfg, skips)
     interfaces = librespot_interfaces(s)
     runs = [run_instance(players[i.player_id], i, [s.binary], Path(s.state_dir), s.bitrate, interfaces) for i in insts]
     if not s.announce:

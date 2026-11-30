@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from .player import Player
@@ -10,13 +11,62 @@ from .teddycloud import BoxStateTracker
 log = logging.getLogger(__name__)
 
 
+URL_PLAYER_ID = "spotify-url"
+
+
+class SkipRegistry:
+    """Who skips tracks for which source of which player: async skip(action), action "next"/"previous"."""
+
+    def __init__(self):
+        self._skips: dict[tuple[str, str], object] = {}
+
+    def register(self, player_id: str, source: str, skip) -> None:
+        self._skips[(player_id, source)] = skip
+
+    def get(self, player_id: str, source: str | None):
+        return self._skips.get((player_id, source))
+
+
 class Controller:
-    def __init__(self, players: dict[str, Player], figure_to_player: dict[str, str], tracker: BoxStateTracker):
+    def __init__(self, players: dict[str, Player], figure_to_player: dict[str, str], tracker: BoxStateTracker, skips: SkipRegistry | None = None):
         self.players = players
         self.figure_to_player = figure_to_player
         self.tracker = tracker
+        self.skips = skips or SkipRegistry()
         self.active_boxes: dict[str, set[str]] = {pid: set() for pid in players}
         tracker.add_listener(self.on_change)
+        tracker.add_gesture_listener(self.on_gesture)
+
+    def on_gesture(self, box: str, action: str) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        loop.create_task(self.on_gesture_async(box, action))
+
+    async def on_gesture_async(self, box: str, action: str) -> None:
+        """Knocks skip on whatever the box plays: its figure's player (the source playing there), or
+        for a figure named by a Spotify URL, the URL player."""
+        state = self.tracker.boxes.get(box)
+        uid = state.tag_uid if state else None
+        player_id = self.figure_to_player.get(uid) if uid else None
+        if player_id is None:
+            url_player = self.players.get(URL_PLAYER_ID)
+            if url_player is None or url_player.stats.readers == 0:
+                log.info("box %s: knock, but nothing the bridge plays there", box)
+                return
+            player_id, source = URL_PLAYER_ID, "spotify"
+        else:
+            source = self.players[player_id].stats.active_source
+        skip = self.skips.get(player_id, source)
+        if skip is None:
+            log.info("box %s: %s can't skip on %s", box, source, player_id)
+            return
+        try:
+            await skip(action)
+            log.info("box %s: %s %s on %s", box, action, source, player_id)
+        except Exception as e:
+            log.warning("box %s: %s on %s failed: %s", box, action, player_id, e)
 
     def on_change(self, box: str, old_uid: str | None, new_uid: str | None) -> None:
         old_pid = self.figure_to_player.get(old_uid) if old_uid else None

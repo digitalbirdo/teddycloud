@@ -27,7 +27,7 @@ async def run(cfg: Config) -> None:
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, main_task.cancel)
-    from .controller import Controller
+    from .controller import Controller, SkipRegistry
     from .http_out import make_app
     from .teddycloud import BoxStateTracker, TeddyCloudApi, run_state_client
 
@@ -40,7 +40,8 @@ async def run(cfg: Config) -> None:
         players[URL_PLAYER_ID] = url_player
         url_streams = UrlStreams(LibrespotApi(cfg.spotify.api_port_base + URL_PORT_OFFSET), url_player)
     tracker = BoxStateTracker()
-    controller = Controller(players, cfg.figure_to_player(), tracker)
+    skips = SkipRegistry()
+    controller = Controller(players, cfg.figure_to_player(), tracker, skips=skips)
     api = TeddyCloudApi(cfg.teddycloud.url, cfg.teddycloud.username, cfg.teddycloud.password)
 
     tasks = [
@@ -57,11 +58,11 @@ async def run(cfg: Config) -> None:
     if "spotify" in used or cfg.spotify.url_streams:
         from .sources.spotify import run_spotify
 
-        tasks.append(asyncio.create_task(run_spotify(cfg, players), name="spotify"))
+        tasks.append(asyncio.create_task(run_spotify(cfg, players, skips), name="spotify"))
     if "sendspin" in used:
         from .sources.sendspin import run_sendspin  # needs Python 3.12 and aiosendspin
 
-        tasks.append(asyncio.create_task(run_sendspin(cfg, players), name="sendspin"))
+        tasks.append(asyncio.create_task(run_sendspin(cfg, players, skips), name="sendspin"))
     tasks.append(asyncio.create_task(run_state_client(cfg, tracker, api), name="state-client"))
 
     runner = web.AppRunner(make_app(players, controller.status, url_streams=url_streams))
