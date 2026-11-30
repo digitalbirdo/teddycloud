@@ -157,3 +157,17 @@ async def test_fifo_is_read_at_real_time(tmp_path):
     with pytest.raises(asyncio.CancelledError):
         await task
     assert 150 <= buffered <= 450, f"{buffered} ms read in 0.3 s"
+
+
+def test_librespot_interfaces_default(tmp_path):
+    from teddy_audio_bridge.config import SpotifyConfig
+
+    net = tmp_path / "net"
+    (net / "docker0").mkdir(parents=True)
+    (net / "br0").mkdir()
+    # bridge announces and nothing configured: keep go-librespot's own announcement off the LAN
+    assert spotify.librespot_interfaces(SpotifyConfig(), net) == ["docker0"]
+    assert spotify.librespot_interfaces(SpotifyConfig(interfaces=["br0"]), net) == ["br0"]
+    assert spotify.librespot_interfaces(SpotifyConfig(announce=False), net) is None
+    (net / "docker0").rmdir()
+    assert spotify.librespot_interfaces(SpotifyConfig(), net) is None

@@ -77,7 +77,15 @@ Spotify Premium.
   startup announcement but answers no lookups. Spotify then shows the speaker but says "client not
   found". So the bridge checks whether the speaker resolves and, if it doesn't, answers mDNS for it
   (`spotify.announce`, on by default; `spotify.address` or `airplay.address` sets the announced
-  address). `spotify.interfaces` limits go-librespot's own announcement, e.g. to `[br0]`.
+  address).
+- go-librespot's own announcement then has to stay off the LAN: two announcements of the same name with
+  different targets make iOS drop the speaker entirely. go-librespot can't turn it off and needs an
+  interface with an IPv4 address, so by default it announces only on `docker0`, which phones can't see.
+  `spotify.interfaces` overrides that.
+- go-librespot writes the pipe as fast as it is read, so the bridge reads it at real time (at most 50 ms
+  ahead), and go-librespot blocks like on a sound card.
+- Speakers are found over mDNS, so the phone has to be on the same network. Over a VPN such as
+  Tailscale the speakers don't show up, which applies to AirPlay as well.
 
 ## Sendspin (Music Assistant)
 

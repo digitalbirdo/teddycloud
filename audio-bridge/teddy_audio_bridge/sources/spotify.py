@@ -134,6 +134,18 @@ class _Pacer:
         return max(0.0, self.audio_s - (now - self.start) - PACE_LEAD_S)
 
 
+def librespot_interfaces(s, net_dir: Path = Path("/sys/class/net")) -> list[str] | None:
+    """Interfaces go-librespot announces on. When the bridge announces the speakers, go-librespot's own
+    announcement (which answers no lookups where it fails) is kept to docker0, which phones can't see:
+    two announcements of one name with different targets make iOS drop the speaker. go-librespot needs
+    an interface with an IPv4 address, so loopback won't do."""
+    if s.interfaces:
+        return list(s.interfaces)
+    if s.announce and (net_dir / "docker0").exists():
+        return ["docker0"]
+    return None
+
+
 def _ensure_fifo(path: Path) -> None:
     if path.exists() and not stat.S_ISFIFO(path.stat().st_mode):
         path.unlink()
@@ -222,7 +234,8 @@ async def run_spotify(cfg: Config, players: dict[str, Player]) -> None:
 
     s = cfg.spotify
     insts = instances(cfg)
-    runs = [run_instance(players[i.player_id], i, [s.binary], Path(s.state_dir), s.bitrate, s.interfaces) for i in insts]
+    interfaces = librespot_interfaces(s)
+    runs = [run_instance(players[i.player_id], i, [s.binary], Path(s.state_dir), s.bitrate, interfaces) for i in insts]
     if not s.announce:
         await asyncio.gather(*runs)
         return

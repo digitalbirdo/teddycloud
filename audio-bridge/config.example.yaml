@@ -34,6 +34,8 @@ spotify:
   api_port_base: 3700    # go-librespot's local API, 127.0.0.1 only
   bitrate: 320
   state_dir: /state/spotify   # keeps each player's Spotify login
+  # announce: true            # the bridge answers mDNS for the speakers (see README)
+  # interfaces: [docker0]     # where go-librespot announces itself; docker0 by default
 
 # Sendspin players for Music Assistant (players with a sendspin source)
 sendspin:
