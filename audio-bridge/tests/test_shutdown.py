@@ -34,12 +34,12 @@ players:
         else:
             raise AssertionError("child never started")
         time.sleep(0.3)
-        child = subprocess.run(["pgrep", "-f", f"{FAKE} -config_dir {tmp_path}"], capture_output=True, text=True).stdout.split()
+        child = subprocess.run(["pgrep", "-f", f"{FAKE} --config_dir {tmp_path}"], capture_output=True, text=True).stdout.split()
         assert child, "child not found"
         bridge.send_signal(signal.SIGTERM)
         assert bridge.wait(timeout=10) == 0
         for _ in range(50):
-            alive = subprocess.run(["pgrep", "-f", f"{FAKE} -config_dir {tmp_path}"], capture_output=True, text=True).stdout.split()
+            alive = subprocess.run(["pgrep", "-f", f"{FAKE} --config_dir {tmp_path}"], capture_output=True, text=True).stdout.split()
             if not alive:
                 break
             time.sleep(0.1)
@@ -47,4 +47,4 @@ players:
     finally:
         if bridge.poll() is None:
             bridge.kill()
-        subprocess.run(["pkill", "-f", f"{FAKE} -config_dir {tmp_path}"])
+        subprocess.run(["pkill", "-f", f"{FAKE} --config_dir {tmp_path}"])

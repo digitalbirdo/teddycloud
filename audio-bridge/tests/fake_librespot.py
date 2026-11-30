@@ -8,7 +8,7 @@ import time
 
 import yaml
 
-config_dir = sys.argv[sys.argv.index("-config_dir") + 1]
+config_dir = sys.argv[sys.argv.index("--config_dir") + 1]  # like the real CLI: -config_dir would parse as -c onfig_dir
 config = open(os.path.join(config_dir, "config.yml")).read()
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(config + "\n===\n")

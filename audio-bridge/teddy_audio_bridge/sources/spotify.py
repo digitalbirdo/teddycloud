@@ -102,7 +102,7 @@ async def run_instance(player: Player, inst: Instance, command: list[str], state
         while True:
             started = time.monotonic()
             proc = await asyncio.create_subprocess_exec(
-                *command, "-config_dir", str(config_dir),
+                *command, "--config_dir", str(config_dir),
                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
             )
             log.info("spotify %s: go-librespot started (pid %d, port %d)", inst.name, proc.pid, inst.zeroconf_port)
@@ -125,7 +125,7 @@ async def run_instance(player: Player, inst: Instance, command: list[str], state
 async def _log_output(inst: Instance, proc) -> None:
     while line := await proc.stderr.readline():
         text = line.decode(errors="replace").rstrip()
-        level = logging.WARNING if ("level=error" in text or "level=warn" in text) else logging.DEBUG
+        level = logging.WARNING if any(f"level={lv}" in text for lv in ("fatal", "error", "warn")) else logging.DEBUG
         log.log(level, "spotify %s: %s", inst.name, text)
 
 
