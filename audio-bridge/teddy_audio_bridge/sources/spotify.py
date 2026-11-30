@@ -38,6 +38,8 @@ class Instance:
     name: str
     zeroconf_port: int
     api_port: int
+    # a Spotify Connect speaker in the app; the URL player isn't, it logs in once by a code instead
+    discoverable: bool = True
 
 
 def instances(cfg: Config) -> list[Instance]:
@@ -55,6 +57,7 @@ def instances(cfg: Config) -> list[Instance]:
                 cfg.spotify.url_player_name,
                 cfg.spotify.port_base + URL_PORT_OFFSET,
                 cfg.spotify.api_port_base + URL_PORT_OFFSET,
+                discoverable=False,
             )
         )
     return out
@@ -76,7 +79,13 @@ def librespot_config(inst: Instance, pipe: Path, bitrate: int, interfaces: list[
             "bitrate": bitrate,
             "log_level": "info",
         }
-    if interfaces:
+    if not inst.discoverable:
+        # no announcement at all: logged in once with a code at spotify.com/pair (device_auth)
+        for key in ("zeroconf_port", "zeroconf_backend"):
+            conf.pop(key)
+        conf["zeroconf_enabled"] = False
+        conf["credentials"] = {"type": "device_auth"}
+    elif interfaces:
         # on hosts with Docker/VPN bridges the built-in responder otherwise announces unreachable addresses
         conf["zeroconf_interfaces_to_advertise"] = list(interfaces)
     return json.dumps(conf, indent=2)
@@ -115,6 +124,8 @@ async def announce(zc, insts: list[Instance], address: str, resolves=resolves) -
 
     infos = []
     for inst in insts:
+        if not inst.discoverable:
+            continue
         info = service_info(inst, address)
         if await resolves(zc, info.name, address):
             log.info("spotify %s: go-librespot answers mDNS itself", inst.name)
@@ -221,11 +232,17 @@ async def run_instance(
         fifo_task.cancel()
 
 
+def librespot_log_level(line: str) -> int:
+    """Problems and the one-time login code (spotify.com/pair) are warnings, the rest debug."""
+    if any(f"level={lv}" in line for lv in ("fatal", "error", "warn")) or "spotify.com/pair" in line:
+        return logging.WARNING
+    return logging.DEBUG
+
+
 async def _log_output(inst: Instance, proc) -> None:
     while line := await proc.stderr.readline():
         text = line.decode(errors="replace").rstrip()
-        level = logging.WARNING if any(f"level={lv}" in text for lv in ("fatal", "error", "warn")) else logging.DEBUG
-        log.log(level, "spotify %s: %s", inst.name, text)
+        log.log(librespot_log_level(text), "spotify %s: %s", inst.name, text)
 
 
 async def _stop(proc) -> None:
@@ -256,8 +273,11 @@ async def run_spotify(cfg: Config, players: dict[str, Player]) -> None:
     infos = []
     try:
         await asyncio.sleep(3)  # let go-librespot announce first; our cache must not contain that announcement
-        zc = AsyncZeroconf()
-        infos = await announce(zc, insts, s.address or cfg.airplay.address or default_address())
+        address = s.address or cfg.airplay.address or default_address()
+        # only on the LAN address: go-librespot's own announcement on docker0 would otherwise count as a
+        # name conflict and as an answer, while phones never see it
+        zc = AsyncZeroconf(interfaces=[address])
+        infos = await announce(zc, insts, address)
         await asyncio.gather(*tasks)
     finally:
         for t in tasks:

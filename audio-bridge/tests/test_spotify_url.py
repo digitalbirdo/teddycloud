@@ -152,6 +152,7 @@ def test_url_player_instance(tmp_path):
         ("a", "A", 5400, 3800),
         (spotify_url.URL_PLAYER_ID, "TeddyCloud", 5499, 3899),
     ]
+    assert [i.discoverable for i in insts] == [True, False]
     p.write_text("players:\n  - {id: a, name: A, source: {type: spotify}}\n")
     assert [i.player_id for i in spotify.instances(load_config(p))] == ["a"]
 
@@ -191,3 +192,43 @@ async def test_assign_rejects_bad_input(tmp_path):
         await assign(load_config(p), None, "nothex", f"spotify:playlist:{PL}")
     with pytest.raises(ValueError):
         await assign(load_config(p), None, "E0040350130F8C3D", "spotify:user:x")
+
+
+def test_url_player_is_not_discoverable_and_logs_in_by_code():
+    import yaml
+
+    from teddy_audio_bridge.sources import spotify
+
+    inst = spotify.Instance(spotify_url.URL_PLAYER_ID, "TeddyCloud", 5499, 3899, discoverable=False)
+    conf = yaml.safe_load(spotify.librespot_config(inst, __import__("pathlib").Path("/p"), 320, interfaces=["docker0"]))
+    assert conf["zeroconf_enabled"] is False
+    assert conf["credentials"] == {"type": "device_auth"}
+    assert "zeroconf_port" not in conf and "zeroconf_interfaces_to_advertise" not in conf
+    assert conf["server"]["port"] == 3899
+
+
+async def test_announce_skips_undiscoverable_instances():
+    from teddy_audio_bridge.sources import spotify
+
+    class FakeZc:
+        def __init__(self):
+            self.registered = []
+
+        async def async_register_service(self, info, allow_name_change=False):
+            self.registered.append(info.name)
+
+    async def resolves(zc, name, address):
+        return False
+
+    zc = FakeZc()
+    insts = [spotify.Instance("a", "A", 5300, 3700), spotify.Instance(spotify_url.URL_PLAYER_ID, "TeddyCloud", 5499, 3899, discoverable=False)]
+    await spotify.announce(zc, insts, "192.0.2.10", resolves=resolves)
+    assert zc.registered == ["A._spotify-connect._tcp.local."]
+
+
+def test_pairing_code_lines_are_warnings():
+    from teddy_audio_bridge.sources import spotify
+
+    assert spotify.librespot_log_level('time="x" level=info msg="to authenticate go to https://www.spotify.com/pair and enter code ABCD-1234"') == 30
+    assert spotify.librespot_log_level('time="x" level=info msg="playing track"') == 10
+    assert spotify.librespot_log_level('time="x" level=fatal msg="boom"') == 30

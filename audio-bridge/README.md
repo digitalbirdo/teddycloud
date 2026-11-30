@@ -103,8 +103,9 @@ The `assign` command sets that, and also accepts a Spotify URI or share link:
 python -m teddy_audio_bridge assign -c config.yaml E0040350130F8C3D https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
 ```
 
-- One extra go-librespot plays this content. It shows up in the Spotify app as `spotify.url_player_name`
-  ("TeddyCloud"). Pick it there once to log it in; it keeps the login.
+- One extra go-librespot plays this content. It isn't a speaker in the Spotify app: the bridge controls
+  it through go-librespot's local API. On its first start it logs a link and a code; open
+  spotify.com/pair, enter the code, and it keeps the login in `spotify.state_dir`.
 - Placing the figure starts the content from the beginning. Removing it pauses after 3 s, and placing
   the same figure again resumes. Another figure starts its own content from the beginning.
 - Spotify plays one stream per account: two boxes can't play different Spotify content at the same
