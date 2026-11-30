@@ -95,3 +95,25 @@ async def test_run_instance_listens(tmp_path, monkeypatch):
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+async def test_cancel_finishes_while_a_server_is_connected(tmp_path, monkeypatch):
+    import aiohttp
+
+    monkeypatch.setattr(sendspin, "ADVERTISE_MDNS", False)
+    port = free_port()
+    task = asyncio.create_task(sendspin.run_instance(Player("a", "A"), sendspin.Instance("a", "A", port), tmp_path))
+    async with aiohttp.ClientSession() as session:
+        for _ in range(50):
+            try:
+                ws = await session.ws_connect(f"http://127.0.0.1:{port}/sendspin")
+                break
+            except aiohttp.ClientError:
+                await asyncio.sleep(0.05)
+        else:
+            pytest.fail("could not connect")
+        await asyncio.sleep(0.2)  # the bridge is now handling an open server connection
+        task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=8)
+        await ws.close()
+    assert done, "run_instance did not finish after cancel while a server was connected"

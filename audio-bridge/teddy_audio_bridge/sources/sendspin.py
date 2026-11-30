@@ -222,8 +222,22 @@ async def run_instance(player: Player, inst: Instance, state_dir: Path) -> None:
     try:
         await sink.pump()
     finally:
-        await listener.stop()
-        await client.disconnect()
+        # goodbye first: the listener's cleanup waits for open connection handlers, which only return
+        # once the server's connection is closed
+        await _bounded(client.disconnect(), "disconnect", inst)
+        await _bounded(listener.stop(), "listener stop", inst)
+
+
+SHUTDOWN_TIMEOUT_S = 3
+
+
+async def _bounded(coro, what: str, inst: Instance) -> None:
+    try:
+        await asyncio.wait_for(coro, SHUTDOWN_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        log.warning("sendspin %s: %s did not finish within %d s", inst.name, what, SHUTDOWN_TIMEOUT_S)
+    except Exception:
+        log.exception("sendspin %s: %s failed", inst.name, what)
 
 
 async def run_sendspin(cfg: Config, players: dict[str, Player]) -> None:
