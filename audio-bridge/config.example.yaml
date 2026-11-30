@@ -21,7 +21,7 @@ max_buffer_ms: 100
 # AirPlay 1 receivers (only used by players with source type airplay)
 airplay:
   # address announced to iPhones and Macs; detected from the default route when unset
-  # address: 10.0.0.2
+  # address: 192.0.2.10
   port_base: 5100        # RTSP port of the first AirPlay player, the next ones count up
   udp_port_base: 6101    # each AirPlay player uses a block of 10 UDP ports from here
   shairport: shairport-sync

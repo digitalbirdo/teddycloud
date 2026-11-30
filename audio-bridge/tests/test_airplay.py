@@ -41,7 +41,7 @@ def test_config_assigns_unique_ports(tmp_path):
     p = tmp_path / "c.yaml"
     p.write_text(
         """
-airplay: {address: 10.0.0.2, port_base: 5200, udp_port_base: 6200}
+airplay: {address: 192.0.2.10, port_base: 5200, udp_port_base: 6200}
 players:
   - {id: a, name: A, source: {type: airplay}}
   - {id: b, name: B, source: {type: tone}}
@@ -54,16 +54,16 @@ players:
         ("a", "A", 5200, 6200),
         ("c", "Custom C", 5201, 6210),
     ]
-    assert cfg.airplay.address == "10.0.0.2"
+    assert cfg.airplay.address == "192.0.2.10"
 
 
 def test_service_info():
     inst = airplay.Instance("a", "Kitchen Tonie", 5100, 6101)
-    info = airplay.service_info(inst, "10.0.0.2")
+    info = airplay.service_info(inst, "192.0.2.10")
     assert info.type == "_raop._tcp.local."
     assert info.name == airplay.device_id("Kitchen Tonie") + "@Kitchen Tonie._raop._tcp.local."
     assert info.port == 5100
-    assert info.parsed_addresses() == ["10.0.0.2"]
+    assert info.parsed_addresses() == ["192.0.2.10"]
     assert info.properties[b"am"] == b"ShairportSync"
 
 

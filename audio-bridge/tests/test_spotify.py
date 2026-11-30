@@ -108,11 +108,11 @@ def test_librespot_config_limits_interfaces():
 
 def test_service_info_points_at_librespot():
     inst = spotify.Instance("kids", "Kids Tonie", 5300, 3700)
-    info = spotify.service_info(inst, "10.0.0.2")
+    info = spotify.service_info(inst, "192.0.2.10")
     assert info.type == "_spotify-connect._tcp.local."
     assert info.name == "Kids Tonie._spotify-connect._tcp.local."
     assert info.port == 5300
-    assert info.parsed_addresses() == ["10.0.0.2"]
+    assert info.parsed_addresses() == ["192.0.2.10"]
     assert info.properties == {b"CPath": b"/", b"VERSION": b"1.0", b"Stack": b"SP"}
 
 
@@ -129,7 +129,7 @@ async def test_announce_only_speakers_that_do_not_resolve():
 
     zc = FakeZc()
     insts = [spotify.Instance("a", "Answers", 5300, 3700), spotify.Instance("b", "Silent", 5301, 3701)]
-    infos = await spotify.announce(zc, insts, "10.0.0.2", resolves=resolves)
+    infos = await spotify.announce(zc, insts, "192.0.2.10", resolves=resolves)
     assert zc.registered == ["Silent._spotify-connect._tcp.local."]
     assert [i.name for i in infos] == ["Silent._spotify-connect._tcp.local."]
 
