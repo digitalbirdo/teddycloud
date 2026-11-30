@@ -95,12 +95,13 @@ def service_info(inst: Instance, address: str):
     )
 
 
-async def resolves(zc, name: str) -> bool:
-    """Whether someone answers a fresh lookup for the speaker."""
+async def resolves(zc, name: str, address: str) -> bool:
+    """Whether a fresh lookup for the speaker answers with `address`, the one phones can reach. An answer
+    from go-librespot on docker0 doesn't count."""
     from zeroconf.asyncio import AsyncServiceInfo
 
     info = AsyncServiceInfo(SERVICE_TYPE, name)
-    return bool(await info.async_request(zc.zeroconf, 3000)) and bool(info.parsed_addresses())
+    return bool(await info.async_request(zc.zeroconf, 3000)) and address in info.parsed_addresses()
 
 
 async def announce(zc, insts: list[Instance], address: str, resolves=resolves) -> list:
@@ -115,7 +116,7 @@ async def announce(zc, insts: list[Instance], address: str, resolves=resolves) -
     infos = []
     for inst in insts:
         info = service_info(inst, address)
-        if await resolves(zc, info.name):
+        if await resolves(zc, info.name, address):
             log.info("spotify %s: go-librespot answers mDNS itself", inst.name)
             continue
         try:

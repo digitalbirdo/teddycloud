@@ -124,7 +124,8 @@ async def test_announce_only_speakers_that_do_not_resolve():
         async def async_register_service(self, info, allow_name_change=False):
             self.registered.append(info.name)
 
-    async def resolves(zc, name):
+    async def resolves(zc, name, address):
+        assert address == "192.0.2.10"
         return name.startswith("Answers")  # go-librespot answers for this one itself
 
     zc = FakeZc()
@@ -171,3 +172,26 @@ def test_librespot_interfaces_default(tmp_path):
     assert spotify.librespot_interfaces(SpotifyConfig(announce=False), net) is None
     (net / "docker0").rmdir()
     assert spotify.librespot_interfaces(SpotifyConfig(), net) is None
+
+
+async def test_resolve_only_counts_the_announced_address(monkeypatch):
+    """go-librespot answering on docker0 (172.17.0.1) is no answer for phones on the LAN."""
+
+    class FakeInfo:
+        def __init__(self, type_, name):
+            pass
+
+        async def async_request(self, zc, timeout):
+            return True
+
+        def parsed_addresses(self):
+            return ["172.17.0.1"]
+
+    class FakeZc:
+        zeroconf = None
+
+    import zeroconf.asyncio
+
+    monkeypatch.setattr(zeroconf.asyncio, "AsyncServiceInfo", FakeInfo)
+    assert await spotify.resolves(FakeZc(), "X._spotify-connect._tcp.local.", "192.0.2.10") is False
+    assert await spotify.resolves(FakeZc(), "X._spotify-connect._tcp.local.", "172.17.0.1") is True
