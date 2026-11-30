@@ -87,6 +87,29 @@ Spotify Premium.
 - Speakers are found over mDNS, so the phone has to be on the same network. Over a VPN such as
   Tailscale the speakers don't show up, which applies to AirPlay as well.
 
+## Spotify content per figure
+
+With `spotify.url_streams: true`, a figure can play a fixed playlist, album, track, artist, show or
+episode, with nothing configured per figure in the bridge. The figure's `content.json` `source` names
+the content:
+
+```
+<public_url>/spotify/playlist/37i9dQZF1DXcBWIGoYBM5M.wav
+```
+
+The `assign` command sets that, and also accepts a Spotify URI or share link:
+
+```
+python -m teddy_audio_bridge assign -c config.yaml E0040350130F8C3D https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
+```
+
+- One extra go-librespot plays this content. It shows up in the Spotify app as `spotify.url_player_name`
+  ("TeddyCloud"). Pick it there once to log it in; it keeps the login.
+- Placing the figure starts the content from the beginning. Removing it pauses after 3 s, and placing
+  the same figure again resumes. Another figure starts its own content from the beginning.
+- Spotify plays one stream per account: two boxes can't play different Spotify content at the same
+  time with one account. The same figure on two boxes is fine.
+
 ## Sendspin (Music Assistant)
 
 A player with a `sendspin` source is a [Sendspin](https://www.sendspin-audio.com/) player, which Music

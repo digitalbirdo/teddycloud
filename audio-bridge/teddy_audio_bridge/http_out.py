@@ -13,11 +13,27 @@ from .player import Player
 log = logging.getLogger(__name__)
 
 
-def make_app(players: dict[str, Player], status: Callable[[], dict]) -> web.Application:
+def make_app(players: dict[str, Player], status: Callable[[], dict], url_streams=None) -> web.Application:
     async def stream(request: web.Request) -> web.StreamResponse:
         player = players.get(request.match_info["player_id"])
         if player is None:
             raise web.HTTPNotFound()
+        return await _serve(request, player)
+
+    async def spotify_stream(request: web.Request) -> web.StreamResponse:
+        from .sources.spotify_url import parse_ref
+
+        try:
+            kind, spotify_id = parse_ref(f"{request.match_info['kind']}/{request.match_info['id']}")
+        except ValueError:
+            raise web.HTTPNotFound() from None
+        await url_streams.opened(kind, spotify_id)
+        try:
+            return await _serve(request, url_streams.player)
+        finally:
+            url_streams.closed()
+
+    async def _serve(request: web.Request, player: Player) -> web.StreamResponse:
         resp = web.StreamResponse(headers={"Content-Type": "audio/wav", "Cache-Control": "no-store"})
         resp.enable_chunked_encoding()
         await resp.prepare(request)
@@ -39,5 +55,7 @@ def make_app(players: dict[str, Player], status: Callable[[], dict]) -> web.Appl
 
     app = web.Application()
     app.router.add_get("/stream/{player_id}.wav", stream)
+    if url_streams is not None:
+        app.router.add_get("/spotify/{kind}/{id}.wav", spotify_stream)
     app.router.add_get("/status", status_handler)
     return app

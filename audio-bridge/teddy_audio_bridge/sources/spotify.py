@@ -46,6 +46,17 @@ def instances(cfg: Config) -> list[Instance]:
         for src in p.sources_of("spotify"):
             n = len(out)
             out.append(Instance(p.id, str(src.get("name") or p.name), cfg.spotify.port_base + n, cfg.spotify.api_port_base + n))
+    if cfg.spotify.url_streams:
+        from .spotify_url import URL_PLAYER_ID, URL_PORT_OFFSET
+
+        out.append(
+            Instance(
+                URL_PLAYER_ID,
+                cfg.spotify.url_player_name,
+                cfg.spotify.port_base + URL_PORT_OFFSET,
+                cfg.spotify.api_port_base + URL_PORT_OFFSET,
+            )
+        )
     return out
 
 

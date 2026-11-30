@@ -69,6 +69,10 @@ class SpotifyConfig:
     address: str | None = None
     # keeps each player's Spotify login across restarts
     state_dir: str = "/tmp/teddy-audio-bridge-spotify"
+    # figures whose source is <public_url>/spotify/<kind>/<id>.wav play that Spotify content through
+    # one extra go-librespot (Spotify Connect name below, port_base+99, api_port_base+99)
+    url_streams: bool = False
+    url_player_name: str = "TeddyCloud"
 
 
 @dataclass

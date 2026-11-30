@@ -32,6 +32,13 @@ async def run(cfg: Config) -> None:
     from .teddycloud import BoxStateTracker, TeddyCloudApi, run_state_client
 
     players = build_players(cfg)
+    url_streams = None
+    if cfg.spotify.url_streams:
+        from .sources.spotify_url import URL_PLAYER_ID, LibrespotApi, URL_PORT_OFFSET, UrlStreams
+
+        url_player = Player(URL_PLAYER_ID, cfg.spotify.url_player_name, max_buffer_ms=cfg.max_buffer_ms)
+        players[URL_PLAYER_ID] = url_player
+        url_streams = UrlStreams(LibrespotApi(cfg.spotify.api_port_base + URL_PORT_OFFSET), url_player)
     tracker = BoxStateTracker()
     controller = Controller(players, cfg.figure_to_player(), tracker)
     api = TeddyCloudApi(cfg.teddycloud.url, cfg.teddycloud.username, cfg.teddycloud.password)
@@ -47,7 +54,7 @@ async def run(cfg: Config) -> None:
         from .sources.airplay import run_airplay
 
         tasks.append(asyncio.create_task(run_airplay(cfg, players), name="airplay"))
-    if "spotify" in used:
+    if "spotify" in used or cfg.spotify.url_streams:
         from .sources.spotify import run_spotify
 
         tasks.append(asyncio.create_task(run_spotify(cfg, players), name="spotify"))
@@ -57,7 +64,7 @@ async def run(cfg: Config) -> None:
         tasks.append(asyncio.create_task(run_sendspin(cfg, players), name="sendspin"))
     tasks.append(asyncio.create_task(run_state_client(cfg, tracker, api), name="state-client"))
 
-    runner = web.AppRunner(make_app(players, controller.status))
+    runner = web.AppRunner(make_app(players, controller.status, url_streams=url_streams))
     await runner.setup()
     await web.TCPSite(runner, cfg.listen.host, cfg.listen.port).start()
     log.info("listening on %s:%d, %d players", cfg.listen.host, cfg.listen.port, len(players))
@@ -79,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
     p_prov = sub.add_parser("provision", help="point the configured figures at their player streams")
     p_prov.add_argument("-c", "--config", required=True)
     p_prov.add_argument("--dry-run", action="store_true", help="only print what would be set")
+    p_assign = sub.add_parser("assign", help="let a figure play Spotify content (needs spotify.url_streams)")
+    p_assign.add_argument("-c", "--config", required=True)
+    p_assign.add_argument("uid", help="figure UID, 16 hex digits")
+    p_assign.add_argument("ref", help="Spotify URI or share link of a playlist, album, track, artist, show or episode")
+    p_assign.add_argument("--dry-run", action="store_true", help="only print what would be set")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -95,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
             log.info("stopped")
     elif args.cmd == "provision":
         return asyncio.run(run_provision(cfg, args.dry_run))
+    elif args.cmd == "assign":
+        return asyncio.run(run_assign(cfg, args.uid, args.ref, args.dry_run))
     return 0
 
 
@@ -108,6 +122,24 @@ async def run_provision(cfg: Config, dry_run: bool) -> int:
             print(line)
     except Exception as e:
         print(f"provisioning failed: {e}", file=sys.stderr)
+        return 1
+    finally:
+        await api.close()
+    return 0
+
+
+async def run_assign(cfg: Config, uid: str, ref: str, dry_run: bool) -> int:
+    from .provision import assign
+    from .teddycloud import TeddyCloudApi
+
+    api = TeddyCloudApi(cfg.teddycloud.url, cfg.teddycloud.username, cfg.teddycloud.password)
+    try:
+        print(await assign(cfg, api, uid, ref, dry_run))
+    except ValueError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except Exception as e:
+        print(f"assigning failed: {e}", file=sys.stderr)
         return 1
     finally:
         await api.close()
