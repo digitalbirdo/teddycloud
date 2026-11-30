@@ -1,5 +1,6 @@
-# TeddyCloud fork plus the audio bridge on one internal network.
-# The bridge port is deliberately not published: only TeddyCloud's ffmpeg reads the streams.
+# TeddyCloud fork plus the audio bridge.
+# The bridge uses the host network: AirPlay needs mDNS multicast and its UDP ports. Set public_url to
+# http://<host ip>:8800 and keep port 8800 firewalled from anything but TeddyCloud.
 services:
   teddycloud:
     build: ..
@@ -16,6 +17,7 @@ services:
   audio-bridge:
     build: .
     restart: unless-stopped
+    network_mode: host
     volumes:
       - ./config.yaml:/config/config.yaml:ro
     depends_on:

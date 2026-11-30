@@ -39,6 +39,20 @@ class MqttConfig:
 
 
 @dataclass
+class AirPlayConfig:
+    # address announced to AirPlay senders; detected from the default route when unset
+    address: str | None = None
+    # first RTSP port; each AirPlay player gets the next one
+    port_base: int = 5100
+    # first UDP port; each AirPlay player gets a block of 10
+    udp_port_base: int = 6101
+    shairport: str = "shairport-sync"
+    # library preloaded into shairport-sync so it runs without an Avahi daemon (see shim/)
+    preload: str | None = None
+    workdir: str = "/tmp/teddy-audio-bridge-airplay"
+
+
+@dataclass
 class PlayerConfig:
     id: str
     name: str
@@ -54,6 +68,7 @@ class Config:
     mqtt: MqttConfig
     max_buffer_ms: int
     players: list[PlayerConfig]
+    airplay: AirPlayConfig = field(default_factory=AirPlayConfig)
 
     def figure_to_player(self) -> dict[str, str]:
         return {uid: p.id for p in self.players for uid in p.figures}
@@ -106,4 +121,5 @@ def load_config(path: str | Path) -> Config:
         mqtt=_section(raw, "mqtt", MqttConfig),
         max_buffer_ms=int(raw.get("max_buffer_ms", 100)),
         players=players,
+        airplay=_section(raw, "airplay", AirPlayConfig),
     )

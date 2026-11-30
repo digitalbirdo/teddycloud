@@ -11,7 +11,7 @@ from aiohttp import web
 
 from .config import Config, ConfigError, load_config
 from .player import Player
-from .sources import start_source
+from .sources import SHARED_SOURCES, start_source
 
 log = logging.getLogger("teddy_audio_bridge")
 
@@ -30,7 +30,15 @@ async def run(cfg: Config) -> None:
     controller = Controller(players, cfg.figure_to_player(), tracker)
     api = TeddyCloudApi(cfg.teddycloud.url, cfg.teddycloud.username, cfg.teddycloud.password)
 
-    tasks = [asyncio.create_task(start_source(players[p.id], p.source), name=f"source-{p.id}") for p in cfg.players]
+    tasks = [
+        asyncio.create_task(start_source(players[p.id], p.source), name=f"source-{p.id}")
+        for p in cfg.players
+        if p.source.get("type", "tone") not in SHARED_SOURCES
+    ]
+    if any(p.source.get("type") == "airplay" for p in cfg.players):
+        from .sources.airplay import run_airplay
+
+        tasks.append(asyncio.create_task(run_airplay(cfg, players), name="airplay"))
     tasks.append(asyncio.create_task(run_state_client(cfg, tracker, api), name="state-client"))
 
     runner = web.AppRunner(make_app(players, controller.status))

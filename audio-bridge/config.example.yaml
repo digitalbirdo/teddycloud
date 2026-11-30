@@ -18,8 +18,22 @@ mqtt:
 # Hard cap for each player's ring buffer.
 max_buffer_ms: 100
 
+# AirPlay 1 receivers (only used by players with source type airplay)
+airplay:
+  # address announced to iPhones and Macs; detected from the default route when unset
+  # address: 10.0.0.2
+  port_base: 5100        # RTSP port of the first AirPlay player, the next ones count up
+  udp_port_base: 6101    # each AirPlay player uses a block of 10 UDP ports from here
+  shairport: shairport-sync
+  preload: /usr/local/lib/libavahi_stub.so   # in the Docker image
+
 players:
   - id: kitchen
     name: Kitchen Tonie
     figures: [E0040350130F8C3D]
     source: {type: tone, freq: 440}
+  # an AirPlay speaker named after the player (or source.name)
+  - id: kids
+    name: Kids Tonie
+    figures: [E0040350130F0002]
+    source: {type: airplay}

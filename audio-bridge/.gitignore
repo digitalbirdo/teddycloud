@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 # local config, may contain credentials
 config.yaml
+backup-*.json

@@ -7,7 +7,7 @@ name = "teddy-audio-bridge"
 version = "0.1.0"
 description = "Live audio bridge between streaming sources and TeddyCloud"
 requires-python = ">=3.11"
-dependencies = ["aiohttp>=3.9", "aiomqtt>=2.0", "pyyaml>=6"]
+dependencies = ["aiohttp>=3.9", "aiomqtt>=2.0", "pyyaml>=6", "zeroconf>=0.130", "soxr>=0.3", "numpy>=1.24"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "pytest-aiohttp>=1.0"]

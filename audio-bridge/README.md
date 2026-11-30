@@ -4,7 +4,7 @@ Plays live audio on a Toniebox through TeddyCloud: one player per figure. Placin
 player's stream on the box.
 
 ```
-source (tone, later AirPlay / Spotify Connect / Music Assistant)
+source (tone, AirPlay; later Spotify Connect / Music Assistant)
   → audio bridge: one paced ring buffer per player, max 100 ms
   → GET /stream/<player>.wav (endless 48 kHz stereo s16le WAV)
   → TeddyCloud ffmpeg → Opus → TAF blocks → Toniebox
@@ -44,10 +44,25 @@ the same broker.
 `GET /status` shows each player's buffer, its readers, drops and underruns, and which box plays which
 figure.
 
+## AirPlay
+
+A player with `source: {type: airplay}` shows up as an AirPlay speaker on iPhones and Macs, named after
+the player (or `source.name`). Whatever you play to it goes to the box with that player's figure on it.
+
+- This is AirPlay 1, with roughly 2 s of protocol delay, and the box's own delay comes on top. Speakers
+  can't be grouped for multi-room from the phone.
+- The bridge runs one `shairport-sync` (Debian bookworm, 3.3.8) per AirPlay player. It converts the
+  audio from 44.1 to 48 kHz and announces the speakers itself over mDNS. Shairport runs with a stub
+  Avahi client (`shim/avahi_stub.c`, preloaded), so it needs no Avahi daemon and doesn't clash with the
+  host's.
+- The bridge needs the host network (`network_mode: host`) for mDNS and the AirPlay ports
+  (`airplay.port_base`, and `airplay.udp_port_base` with a block of 10 per player).
+- Every speaker is always visible, also while its figure isn't on a box: the audio is then dropped.
+
 ## Security
 
-The stream endpoint has no authentication. Keep port 8800 on the internal Docker network, which is what
-the example compose file does, and never publish it to the LAN or the internet. If TeddyCloud's web
+The stream endpoint has no authentication. With the host network that AirPlay needs, firewall port 8800
+so only TeddyCloud can reach it, and never expose it to the internet. If TeddyCloud's web
 login is enabled, set `teddycloud.username` and `teddycloud.password`.
 
 ## Development
