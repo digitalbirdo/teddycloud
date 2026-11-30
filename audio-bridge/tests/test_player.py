@@ -128,3 +128,19 @@ async def test_pacing_is_1x():
     r.close()
     # first tick is immediate, then one per 20 ms
     assert 0.46 <= elapsed <= 0.56
+
+
+async def test_close_readers_ends_waiting_iteration():
+    p = Player("p", "P")
+    r = p.subscribe()
+    received = []
+
+    async def consume():
+        async for chunk in r:
+            received.append(chunk)
+
+    task = asyncio.create_task(consume())
+    await asyncio.sleep(0.05)
+    p.close_readers()
+    await asyncio.wait_for(task, 1)  # returns instead of waiting for the next chunk forever
+    assert p.stats.readers == 0

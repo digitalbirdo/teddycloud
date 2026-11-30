@@ -48,3 +48,45 @@ players:
         if bridge.poll() is None:
             bridge.kill()
         subprocess.run(["pkill", "-f", f"{FAKE} --config_dir {tmp_path}"])
+
+
+def test_sigterm_with_open_stream_exits_quickly(tmp_path):
+    """TeddyCloud keeps /stream/<player>.wav open; shutdown must not wait for it to hang up."""
+    import socket
+    import urllib.request
+
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        f"""
+listen: {{host: 127.0.0.1, port: {port}}}
+teddycloud: {{url: "http://127.0.0.1:9"}}
+mqtt: {{host: 127.0.0.1, port: 9}}
+players:
+  - {{id: a, name: A, source: {{type: tone}}}}
+"""
+    )
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).parents[1]))
+    bridge = subprocess.Popen([sys.executable, "-m", "teddy_audio_bridge", "run", "-c", cfg], env=env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                stream = urllib.request.urlopen(f"http://127.0.0.1:{port}/stream/a.wav", timeout=5)
+                break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise AssertionError("bridge did not start")
+        stream.read(44 + 3840)
+        started = time.monotonic()
+        bridge.send_signal(signal.SIGTERM)
+        assert bridge.wait(timeout=30) == 0
+        assert time.monotonic() - started < 8, f"shutdown took {time.monotonic() - started:.1f} s"
+        stream.close()
+    finally:
+        if bridge.poll() is None:
+            bridge.kill()

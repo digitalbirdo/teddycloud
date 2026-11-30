@@ -64,6 +64,9 @@ async def run(cfg: Config) -> None:
     try:
         await asyncio.gather(*tasks)
     finally:
+        # end open streams first: the server's cleanup waits for their handlers
+        for player in players.values():
+            player.close_readers()
         await runner.cleanup()
         await api.close()
 

@@ -55,6 +55,14 @@ class Reader:
         self._queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=READER_QUEUE_TICKS)
         self.closed = False
 
+    def end(self) -> None:
+        """Ends iteration, waking a consumer that is waiting for the next chunk."""
+        if not self.closed:
+            self.closed = True
+            while self._queue.full():
+                self._queue.get_nowait()
+            self._queue.put_nowait(b"")  # sentinel: an empty chunk ends __anext__
+
     def _push(self, chunk: bytes) -> None:
         if self._queue.full():
             self._queue.get_nowait()
@@ -71,9 +79,12 @@ class Reader:
         return self
 
     async def __anext__(self) -> bytes:
-        if self.closed:
+        if self.closed and self._queue.empty():
             raise StopAsyncIteration
-        return await self._queue.get()
+        chunk = await self._queue.get()
+        if not chunk:
+            raise StopAsyncIteration
+        return chunk
 
     def close(self) -> None:
         if not self.closed:
@@ -158,6 +169,12 @@ class Player:
             if loop is not None:
                 self._task = loop.create_task(self._pace())
         return reader
+
+    def close_readers(self) -> None:
+        """Ends every reader, e.g. on shutdown, so HTTP stream handlers return."""
+        for reader in list(self._readers):
+            reader.end()
+            self._unsubscribe(reader)
 
     def _unsubscribe(self, reader: Reader) -> None:
         if reader in self._readers:
