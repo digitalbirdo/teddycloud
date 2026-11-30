@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import socket
 import stat
 import time
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from ..resample import Resampler
 
 log = logging.getLogger(__name__)
 
+SERVICE_TYPE = "_spotify-connect._tcp.local."
 RESTART_DELAYS = (1, 2, 5, 10, 30)
 HEALTHY_AFTER_S = 30
 READ_SIZE = 4096
@@ -44,10 +46,9 @@ def instances(cfg: Config) -> list[Instance]:
     return out
 
 
-def librespot_config(inst: Instance, pipe: Path, bitrate: int) -> str:
+def librespot_config(inst: Instance, pipe: Path, bitrate: int, interfaces: list[str] | None = None) -> str:
     # JSON is valid YAML, which spares quoting the device name by hand
-    return json.dumps(
-        {
+    conf = {
             "device_name": inst.name,
             "device_type": "speaker",
             "audio_backend": "pipe",
@@ -60,9 +61,57 @@ def librespot_config(inst: Instance, pipe: Path, bitrate: int) -> str:
             "server": {"enabled": True, "address": "127.0.0.1", "port": inst.api_port},
             "bitrate": bitrate,
             "log_level": "info",
-        },
-        indent=2,
+        }
+    if interfaces:
+        # on hosts with Docker/VPN bridges the built-in responder otherwise announces unreachable addresses
+        conf["zeroconf_interfaces_to_advertise"] = list(interfaces)
+    return json.dumps(conf, indent=2)
+
+
+def service_info(inst: Instance, address: str):
+    from zeroconf import ServiceInfo
+
+    return ServiceInfo(
+        SERVICE_TYPE,
+        f"{inst.name}.{SERVICE_TYPE}",
+        port=inst.zeroconf_port,
+        properties={"CPath": "/", "VERSION": "1.0", "Stack": "SP"},
+        addresses=[socket.inet_aton(address)],
+        server=f"teddy-audio-spotify-{inst.player_id}.local.",
     )
+
+
+async def resolves(zc, name: str) -> bool:
+    """Whether someone answers a fresh lookup for the speaker."""
+    from zeroconf.asyncio import AsyncServiceInfo
+
+    info = AsyncServiceInfo(SERVICE_TYPE, name)
+    return bool(await info.async_request(zc.zeroconf, 3000)) and bool(info.parsed_addresses())
+
+
+async def announce(zc, insts: list[Instance], address: str, resolves=resolves) -> list:
+    """Announces the speakers on go-librespot's behalf. Its built-in responder sends its startup
+    announcement but answers no queries on some hosts (seen on Unraid with Docker bridges), so Spotify
+    sees the speaker and then reports "client not found". A speaker that resolves is left alone.
+
+    `zc` must be started after go-librespot's announcement: a cached copy of it would count as a name
+    conflict, although nobody answers for it."""
+    from zeroconf import NonUniqueNameException
+
+    infos = []
+    for inst in insts:
+        info = service_info(inst, address)
+        if await resolves(zc, info.name):
+            log.info("spotify %s: go-librespot answers mDNS itself", inst.name)
+            continue
+        try:
+            await zc.async_register_service(info, allow_name_change=False)
+        except NonUniqueNameException:
+            log.warning("spotify %s: the name is taken on the network, not announcing", inst.name)
+            continue
+        log.info("spotify: announced %s on %s:%d", info.name, address, info.port)
+        infos.append(info)
+    return infos
 
 
 def _ensure_fifo(path: Path) -> None:
@@ -89,13 +138,15 @@ async def _read_fifo(player: Player, path: Path) -> None:
         os.close(keepalive)
 
 
-async def run_instance(player: Player, inst: Instance, command: list[str], state_dir: Path, bitrate: int) -> None:
+async def run_instance(
+    player: Player, inst: Instance, command: list[str], state_dir: Path, bitrate: int, interfaces: list[str] | None = None
+) -> None:
     """Runs one go-librespot for `player` and keeps it running."""
     config_dir = state_dir / inst.player_id
     config_dir.mkdir(parents=True, exist_ok=True)
     pipe = config_dir / "audio.pcm"
     _ensure_fifo(pipe)
-    (config_dir / "config.yml").write_text(librespot_config(inst, pipe, bitrate))
+    (config_dir / "config.yml").write_text(librespot_config(inst, pipe, bitrate, interfaces))
     fifo_task = asyncio.create_task(_read_fifo(player, pipe))
     failures = 0
     try:
@@ -141,7 +192,28 @@ async def _stop(proc) -> None:
 
 
 async def run_spotify(cfg: Config, players: dict[str, Player]) -> None:
+    from zeroconf.asyncio import AsyncZeroconf
+
+    from .airplay import default_address
+
     s = cfg.spotify
-    await asyncio.gather(
-        *(run_instance(players[i.player_id], i, [s.binary], Path(s.state_dir), s.bitrate) for i in instances(cfg))
-    )
+    insts = instances(cfg)
+    runs = [run_instance(players[i.player_id], i, [s.binary], Path(s.state_dir), s.bitrate, s.interfaces) for i in insts]
+    if not s.announce:
+        await asyncio.gather(*runs)
+        return
+    tasks = [asyncio.ensure_future(r) for r in runs]
+    zc = None
+    infos = []
+    try:
+        await asyncio.sleep(3)  # let go-librespot announce first; our cache must not contain that announcement
+        zc = AsyncZeroconf()
+        infos = await announce(zc, insts, s.address or cfg.airplay.address or default_address())
+        await asyncio.gather(*tasks)
+    finally:
+        for t in tasks:
+            t.cancel()
+        if zc is not None:
+            for info in infos:
+                await zc.async_unregister_service(info)
+            await zc.async_close()

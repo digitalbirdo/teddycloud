@@ -71,8 +71,13 @@ Spotify Premium.
   44.1 kHz audio into a named pipe that the bridge converts to 48 kHz.
 - The first time, pick the speaker in the Spotify app: that logs it in, and go-librespot keeps the login
   in `spotify.state_dir`.
-- go-librespot announces the speaker itself (built-in mDNS) on `spotify.port_base` and the following
-  ports. Its local control API listens on `127.0.0.1` from `spotify.api_port_base`.
+- go-librespot serves Spotify Connect on `spotify.port_base` and the following ports, and its local
+  control API on `127.0.0.1` from `spotify.api_port_base`.
+- On some hosts (seen on Unraid with Docker bridges), go-librespot's built-in mDNS responder sends its
+  startup announcement but answers no lookups. Spotify then shows the speaker but says "client not
+  found". So the bridge checks whether the speaker resolves and, if it doesn't, answers mDNS for it
+  (`spotify.announce`, on by default; `spotify.address` or `airplay.address` sets the announced
+  address). `spotify.interfaces` limits go-librespot's own announcement, e.g. to `[br0]`.
 
 ## Sendspin (Music Assistant)
 

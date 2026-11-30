@@ -97,3 +97,38 @@ async def test_existing_regular_file_replaced_by_fifo(tmp_path, monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await task
     assert stat.S_ISFIFO((tmp_path / "a" / "audio.pcm").stat().st_mode)
+
+
+def test_librespot_config_limits_interfaces():
+    inst = spotify.Instance("x", "X", 5300, 3700)
+    assert "zeroconf_interfaces_to_advertise" not in yaml.safe_load(spotify.librespot_config(inst, Path("/p"), 160))
+    conf = yaml.safe_load(spotify.librespot_config(inst, Path("/p"), 160, interfaces=["br0"]))
+    assert conf["zeroconf_interfaces_to_advertise"] == ["br0"]
+
+
+def test_service_info_points_at_librespot():
+    inst = spotify.Instance("kids", "Kids Tonie", 5300, 3700)
+    info = spotify.service_info(inst, "10.0.0.2")
+    assert info.type == "_spotify-connect._tcp.local."
+    assert info.name == "Kids Tonie._spotify-connect._tcp.local."
+    assert info.port == 5300
+    assert info.parsed_addresses() == ["10.0.0.2"]
+    assert info.properties == {b"CPath": b"/", b"VERSION": b"1.0", b"Stack": b"SP"}
+
+
+async def test_announce_only_speakers_that_do_not_resolve():
+    class FakeZc:
+        def __init__(self):
+            self.registered = []
+
+        async def async_register_service(self, info, allow_name_change=False):
+            self.registered.append(info.name)
+
+    async def resolves(zc, name):
+        return name.startswith("Answers")  # go-librespot answers for this one itself
+
+    zc = FakeZc()
+    insts = [spotify.Instance("a", "Answers", 5300, 3700), spotify.Instance("b", "Silent", 5301, 3701)]
+    infos = await spotify.announce(zc, insts, "10.0.0.2", resolves=resolves)
+    assert zc.registered == ["Silent._spotify-connect._tcp.local."]
+    assert [i.name for i in infos] == ["Silent._spotify-connect._tcp.local."]

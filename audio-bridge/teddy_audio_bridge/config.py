@@ -61,6 +61,12 @@ class SpotifyConfig:
     # go-librespot's local API port of the first Spotify player (127.0.0.1 only)
     api_port_base: int = 3700
     bitrate: int = 320
+    # network interfaces go-librespot announces on, e.g. [br0]; all when unset
+    interfaces: list[str] | None = None
+    # the bridge also answers mDNS for the speakers (go-librespot's responder does not on every host)
+    announce: bool = True
+    # address the bridge announces; airplay.address or the default route's address when unset
+    address: str | None = None
     # keeps each player's Spotify login across restarts
     state_dir: str = "/tmp/teddy-audio-bridge-spotify"
 
