@@ -1,0 +1,99 @@
+import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from teddy_audio_bridge.config import load_config
+from teddy_audio_bridge.player import Player
+from teddy_audio_bridge.sources import spotify
+
+FAKE = str(Path(__file__).with_name("fake_librespot.py"))
+
+
+def test_config_assigns_unique_ports(tmp_path):
+    p = tmp_path / "c.yaml"
+    p.write_text(
+        """
+spotify: {port_base: 5400, api_port_base: 3800}
+players:
+  - {id: a, name: A, source: {type: spotify}}
+  - {id: b, name: B, source: {type: airplay}}
+  - {id: c, name: C, source: {type: spotify, name: Custom C}}
+"""
+    )
+    cfg = load_config(p)
+    assert [(i.player_id, i.name, i.zeroconf_port, i.api_port) for i in spotify.instances(cfg)] == [
+        ("a", "A", 5400, 3800),
+        ("c", "Custom C", 5401, 3801),
+    ]
+
+
+def test_librespot_config():
+    inst = spotify.Instance("kids", "Kids Tonie", 5300, 3700)
+    conf = yaml.safe_load(spotify.librespot_config(inst, Path("/x/kids/audio.pcm"), bitrate=320))
+    assert conf["device_name"] == "Kids Tonie"
+    assert conf["audio_backend"] == "pipe"
+    assert conf["audio_output_pipe"] == "/x/kids/audio.pcm"
+    assert conf["audio_output_pipe_format"] == "s16le"
+    assert conf["zeroconf_enabled"] is True and conf["zeroconf_port"] == 5300
+    assert conf["credentials"] == {"type": "zeroconf", "zeroconf": {"persist_credentials": True}}
+    assert conf["server"] == {"enabled": True, "address": "127.0.0.1", "port": 3700}
+    assert conf["bitrate"] == 320
+
+
+def test_librespot_config_quotes_name():
+    inst = spotify.Instance("x", "Ann's: \"Tonie\"", 5300, 3700)
+    assert yaml.safe_load(spotify.librespot_config(inst, Path("/p"), 160))["device_name"] == "Ann's: \"Tonie\""
+
+
+async def test_source_feeds_player_across_tracks(tmp_path, monkeypatch):
+    log = tmp_path / "log"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    player = Player("a", "A", max_buffer_ms=2000)
+    inst = spotify.Instance("a", "Kids Tonie", 5300, 3700)
+    task = asyncio.create_task(spotify.run_instance(player, inst, [sys.executable, FAKE], tmp_path, bitrate=160))
+    await asyncio.sleep(1.0)  # several 200 ms "tracks", the FIFO is closed and reopened in between
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert player.stats.buffer_ms > 400
+    assert '"device_name": "Kids Tonie"' in log.read_text()
+    assert (tmp_path / "a" / "audio.pcm").exists()
+
+
+async def test_source_restarts_librespot(tmp_path, monkeypatch):
+    log = tmp_path / "log"
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    monkeypatch.setenv("FAKE_EXIT", "1")
+    monkeypatch.setattr(spotify, "RESTART_DELAYS", (0.05,))
+    task = asyncio.create_task(
+        spotify.run_instance(Player("a", "A"), spotify.Instance("a", "A", 5300, 3700), [sys.executable, FAKE], tmp_path, bitrate=160)
+    )
+    starts = 0
+    for _ in range(200):  # wait for the third start, each fake start takes a while on a busy machine
+        starts = log.read_text().count("===") if log.exists() else 0
+        if starts >= 3:
+            break
+        await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert starts >= 3
+
+
+async def test_existing_regular_file_replaced_by_fifo(tmp_path, monkeypatch):
+    import stat
+
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "log"))
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "audio.pcm").write_text("not a fifo")
+    task = asyncio.create_task(
+        spotify.run_instance(Player("a", "A"), spotify.Instance("a", "A", 5300, 3700), [sys.executable, FAKE], tmp_path, bitrate=160)
+    )
+    await asyncio.sleep(0.3)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stat.S_ISFIFO((tmp_path / "a" / "audio.pcm").stat().st_mode)

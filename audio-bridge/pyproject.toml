@@ -10,6 +10,8 @@ requires-python = ">=3.11"
 dependencies = ["aiohttp>=3.9", "aiomqtt>=2.0", "pyyaml>=6", "zeroconf>=0.130", "soxr>=0.3", "numpy>=1.24"]
 
 [project.optional-dependencies]
+# Sendspin (Music Assistant) players; aiosendspin needs Python 3.12
+sendspin = ["aiosendspin>=11; python_version >= '3.12'"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "pytest-aiohttp>=1.0"]
 
 [tool.setuptools.packages.find]

@@ -9,6 +9,7 @@ import pytest
 from teddy_audio_bridge import pcm
 from teddy_audio_bridge.config import load_config
 from teddy_audio_bridge.player import Player
+from teddy_audio_bridge.resample import Resampler
 from teddy_audio_bridge.sources import airplay
 
 FAKE = str(Path(__file__).with_name("fake_shairport.py"))
@@ -67,7 +68,7 @@ def test_service_info():
 
 
 def test_resampler_44100_to_48000():
-    r = airplay.Resampler()
+    r = Resampler()
     out = b"".join(r.feed(struct.pack("<hh", 1000, -1000) * 441) for _ in range(100))  # 1 s
     frames = len(out) // pcm.FRAME_BYTES
     assert len(out) % pcm.FRAME_BYTES == 0
@@ -77,7 +78,7 @@ def test_resampler_44100_to_48000():
 
 
 def test_resampler_handles_odd_chunks():
-    r = airplay.Resampler()
+    r = Resampler()
     data = struct.pack("<hh", 5, 5) * 4410
     out = b"".join(r.feed(data[i : i + 7]) for i in range(0, len(data), 7))
     assert len(out) % pcm.FRAME_BYTES == 0 and len(out) > 0
@@ -105,11 +106,16 @@ async def test_source_restarts_shairport(tmp_path, monkeypatch):
     monkeypatch.setattr(airplay, "RESTART_DELAYS", (0.05, 0.05, 0.05))
     player = Player("a", "A")
     task = asyncio.create_task(airplay.run_instance(player, airplay.Instance("a", "A", 5100, 6101), [sys.executable, FAKE], {}, tmp_path))
-    await asyncio.sleep(0.8)
+    starts = 0
+    for _ in range(200):  # wait for the third start, each fake start takes a while on a busy machine
+        starts = log.read_text().count("===") if log.exists() else 0
+        if starts >= 3:
+            break
+        await asyncio.sleep(0.05)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert log.read_text().count("===") >= 3
+    assert starts >= 3
 
 
 async def test_cancel_kills_shairport(tmp_path, monkeypatch):

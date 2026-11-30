@@ -16,16 +16,13 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-import soxr
-
 from .. import pcm
 from ..config import Config
 from ..player import Player
+from ..resample import Resampler
 
 log = logging.getLogger(__name__)
 
-SOURCE_RATE = 44100
 SERVICE_TYPE = "_raop._tcp.local."
 RESTART_DELAYS = (1, 2, 5, 10, 30)
 # a shairport-sync that ran this long counts as healthy again
@@ -78,10 +75,9 @@ metadata = {{
 def instances(cfg: Config) -> list[Instance]:
     out = []
     for p in cfg.players:
-        if p.source.get("type") != "airplay":
-            continue
-        n = len(out)
-        out.append(Instance(p.id, str(p.source.get("name") or p.name), cfg.airplay.port_base + n, cfg.airplay.udp_port_base + 10 * n))
+        for src in p.sources_of("airplay"):
+            n = len(out)
+            out.append(Instance(p.id, str(src.get("name") or p.name), cfg.airplay.port_base + n, cfg.airplay.udp_port_base + 10 * n))
     return out
 
 
@@ -106,23 +102,6 @@ def default_address() -> str:
         return s.getsockname()[0]
     finally:
         s.close()
-
-
-class Resampler:
-    """44.1 kHz → 48 kHz, stereo s16le, streaming. Keeps partial frames between calls."""
-
-    def __init__(self):
-        self._stream = soxr.ResampleStream(SOURCE_RATE, pcm.RATE, pcm.CHANNELS, dtype="int16")
-        self._partial = b""
-
-    def feed(self, data: bytes) -> bytes:
-        data = self._partial + data
-        whole = len(data) - len(data) % pcm.FRAME_BYTES
-        self._partial = data[whole:]
-        if not whole:
-            return b""
-        frames = np.frombuffer(data[:whole], dtype="<i2").reshape(-1, pcm.CHANNELS)
-        return self._stream.resample_chunk(frames).astype("<i2").tobytes()
 
 
 async def run_instance(player: Player, inst: Instance, command: list[str], env: dict[str, str], workdir: Path) -> None:

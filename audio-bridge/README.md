@@ -4,7 +4,7 @@ Plays live audio on a Toniebox through TeddyCloud: one player per figure. Placin
 player's stream on the box.
 
 ```
-source (tone, AirPlay; later Spotify Connect / Music Assistant)
+source (tone, AirPlay, Spotify Connect, Sendspin/Music Assistant)
   → audio bridge: one paced ring buffer per player, max 100 ms
   → GET /stream/<player>.wav (endless 48 kHz stereo s16le WAV)
   → TeddyCloud ffmpeg → Opus → TAF blocks → Toniebox
@@ -58,6 +58,33 @@ the player (or `source.name`). Whatever you play to it goes to the box with that
 - The bridge needs the host network (`network_mode: host`) for mDNS and the AirPlay ports
   (`airplay.port_base`, and `airplay.udp_port_base` with a block of 10 per player).
 - Every speaker is always visible, also while its figure isn't on a box: the audio is then dropped.
+
+A player can have several sources (`sources:` instead of `source:`). Its figure is then reachable over
+each of them; play to one at a time, because they all feed the same buffer.
+
+## Spotify Connect
+
+A player with a `spotify` source shows up as a Spotify Connect speaker in the Spotify app. This needs
+Spotify Premium.
+
+- The bridge runs one [go-librespot](https://github.com/devgianlu/go-librespot) per player, which writes
+  44.1 kHz audio into a named pipe that the bridge converts to 48 kHz.
+- The first time, pick the speaker in the Spotify app: that logs it in, and go-librespot keeps the login
+  in `spotify.state_dir`.
+- go-librespot announces the speaker itself (built-in mDNS) on `spotify.port_base` and the following
+  ports. Its local control API listens on `127.0.0.1` from `spotify.api_port_base`.
+
+## Sendspin (Music Assistant)
+
+A player with a `sendspin` source is a [Sendspin](https://www.sendspin-audio.com/) player, which Music
+Assistant finds over mDNS. Queue, playlists and next/previous all stay in Music Assistant.
+
+- It needs Python 3.12 and the `sendspin` extra (`pip install '.[sendspin]'`); the Docker image has both.
+- The bridge offers only 48 kHz stereo 16-bit PCM, so nothing is decoded. It holds the timestamped
+  chunks until their play time and applies Music Assistant's volume.
+- If Music Assistant asks for pairing, the bridge logs the code to enter.
+- The identity Music Assistant knows the player by is kept in `sendspin.state_dir`. Losing it makes the
+  player show up as a new one.
 
 ## Security
 

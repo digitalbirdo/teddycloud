@@ -6,7 +6,7 @@ from ..player import Player
 from .tone import run_tone
 
 
-SHARED_SOURCES = {"airplay"}  # started once for all their players, see __main__.run
+SHARED_SOURCES = {"airplay", "spotify", "sendspin"}  # started once for all their players, see __main__.run
 
 
 def start_source(player: Player, source: dict):

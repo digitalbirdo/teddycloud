@@ -20,5 +20,6 @@ services:
     network_mode: host
     volumes:
       - ./config.yaml:/config/config.yaml:ro
+      - ./state:/state   # Spotify logins and Sendspin identities
     depends_on:
       - teddycloud

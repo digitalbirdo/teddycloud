@@ -31,14 +31,24 @@ async def run(cfg: Config) -> None:
     api = TeddyCloudApi(cfg.teddycloud.url, cfg.teddycloud.username, cfg.teddycloud.password)
 
     tasks = [
-        asyncio.create_task(start_source(players[p.id], p.source), name=f"source-{p.id}")
+        asyncio.create_task(start_source(players[p.id], src), name=f"source-{p.id}")
         for p in cfg.players
-        if p.source.get("type", "tone") not in SHARED_SOURCES
+        for src in p.sources
+        if src["type"] not in SHARED_SOURCES
     ]
-    if any(p.source.get("type") == "airplay" for p in cfg.players):
+    used = {src["type"] for p in cfg.players for src in p.sources}
+    if "airplay" in used:
         from .sources.airplay import run_airplay
 
         tasks.append(asyncio.create_task(run_airplay(cfg, players), name="airplay"))
+    if "spotify" in used:
+        from .sources.spotify import run_spotify
+
+        tasks.append(asyncio.create_task(run_spotify(cfg, players), name="spotify"))
+    if "sendspin" in used:
+        from .sources.sendspin import run_sendspin  # needs Python 3.12 and aiosendspin
+
+        tasks.append(asyncio.create_task(run_sendspin(cfg, players), name="sendspin"))
     tasks.append(asyncio.create_task(run_state_client(cfg, tracker, api), name="state-client"))
 
     runner = web.AppRunner(make_app(players, controller.status))

@@ -27,13 +27,30 @@ airplay:
   shairport: shairport-sync
   preload: /usr/local/lib/libavahi_stub.so   # in the Docker image
 
+# Spotify Connect speakers (players with a spotify source); needs Spotify Premium
+spotify:
+  binary: go-librespot
+  port_base: 5300        # Spotify Connect port of the first player, the next ones count up
+  api_port_base: 3700    # go-librespot's local API, 127.0.0.1 only
+  bitrate: 320
+  state_dir: /state/spotify   # keeps each player's Spotify login
+
+# Sendspin players for Music Assistant (players with a sendspin source)
+sendspin:
+  port_base: 8928        # WebSocket port of the first player, the next ones count up
+  state_dir: /state/sendspin  # keeps each player's identity and pairings
+
 players:
   - id: kitchen
     name: Kitchen Tonie
     figures: [E0040350130F8C3D]
     source: {type: tone, freq: 440}
-  # an AirPlay speaker named after the player (or source.name)
+  # one figure, reachable as an AirPlay speaker, a Spotify Connect speaker and a Music Assistant
+  # player at once, each named after the player (or the source's name)
   - id: kids
     name: Kids Tonie
     figures: [E0040350130F0002]
-    source: {type: airplay}
+    sources:
+      - {type: airplay}
+      - {type: spotify}
+      - {type: sendspin}

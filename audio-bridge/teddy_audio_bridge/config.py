@@ -10,6 +10,7 @@ import yaml
 
 PLAYER_ID = re.compile(r"^[a-z0-9-]{1,32}$")
 UID = re.compile(r"^[0-9A-F]{16}$")
+SOURCE_TYPES = ("tone", "airplay", "spotify", "sendspin")
 
 
 class ConfigError(ValueError):
@@ -53,11 +54,35 @@ class AirPlayConfig:
 
 
 @dataclass
+class SpotifyConfig:
+    binary: str = "go-librespot"
+    # Spotify Connect (zeroconf) port of the first Spotify player, the next ones count up
+    port_base: int = 5300
+    # go-librespot's local API port of the first Spotify player (127.0.0.1 only)
+    api_port_base: int = 3700
+    bitrate: int = 320
+    # keeps each player's Spotify login across restarts
+    state_dir: str = "/tmp/teddy-audio-bridge-spotify"
+
+
+@dataclass
+class SendspinConfig:
+    # WebSocket port of the first Sendspin player, the next ones count up (spec default 8928)
+    port_base: int = 8928
+    # keeps each player's identity and pairings across restarts
+    state_dir: str = "/tmp/teddy-audio-bridge-sendspin"
+
+
+@dataclass
 class PlayerConfig:
     id: str
     name: str
     figures: list[str] = field(default_factory=list)
-    source: dict = field(default_factory=lambda: {"type": "tone", "freq": 440})
+    # every source of a player feeds the same figure: e.g. AirPlay, Spotify Connect and Sendspin at once
+    sources: list[dict] = field(default_factory=lambda: [{"type": "tone", "freq": 440}])
+
+    def sources_of(self, kind: str) -> list[dict]:
+        return [s for s in self.sources if s.get("type", "tone") == kind]
 
 
 @dataclass
@@ -69,6 +94,8 @@ class Config:
     max_buffer_ms: int
     players: list[PlayerConfig]
     airplay: AirPlayConfig = field(default_factory=AirPlayConfig)
+    spotify: SpotifyConfig = field(default_factory=SpotifyConfig)
+    sendspin: SendspinConfig = field(default_factory=SendspinConfig)
 
     def figure_to_player(self) -> dict[str, str]:
         return {uid: p.id for p in self.players for uid in p.figures}
@@ -109,8 +136,15 @@ def load_config(path: str | Path) -> Config:
             seen_uids[uid] = pid
             figures.append(uid)
         player = PlayerConfig(id=pid, name=str(entry.get("name") or pid), figures=figures)
-        if entry.get("source"):
-            player.source = dict(entry["source"])
+        if entry.get("source") and entry.get("sources"):
+            raise ConfigError(f"players[{i}]: use either source or sources")
+        raw_sources = entry.get("sources") or ([entry["source"]] if entry.get("source") else None)
+        if raw_sources:
+            player.sources = [dict(src) for src in raw_sources]
+        for src in player.sources:
+            kind = src.setdefault("type", "tone")
+            if kind not in SOURCE_TYPES:
+                raise ConfigError(f"players[{i}].sources: unknown type {kind!r} (one of {', '.join(SOURCE_TYPES)})")
         players.append(player)
 
     listen = _section(raw, "listen", Listen)
@@ -122,4 +156,6 @@ def load_config(path: str | Path) -> Config:
         max_buffer_ms=int(raw.get("max_buffer_ms", 100)),
         players=players,
         airplay=_section(raw, "airplay", AirPlayConfig),
+        spotify=_section(raw, "spotify", SpotifyConfig),
+        sendspin=_section(raw, "sendspin", SendspinConfig),
     )
