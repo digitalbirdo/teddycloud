@@ -115,7 +115,8 @@ async def test_librespot_api_next_prev(aiohttp_server):
     hits = []
 
     async def handler(request):
-        hits.append(request.path)
+        body = await request.json() if request.can_read_body else None
+        hits.append((request.path, body))
         return web.Response()
 
     app = web.Application()
@@ -125,7 +126,8 @@ async def test_librespot_api_next_prev(aiohttp_server):
     api = LibrespotApi(server.port, host="127.0.0.1")
     await api.skip("next")
     await api.skip("previous")
-    assert hits == ["/player/next", "/player/prev"]
+    # previous always goes back a song: with the box's delay nobody can knock twice within 3 s
+    assert hits == [("/player/next", None), ("/player/prev", {"allow_seeking": False})]
 
 
 def test_spotify_registers_skips_for_every_instance(tmp_path):

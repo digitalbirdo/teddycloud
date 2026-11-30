@@ -65,7 +65,12 @@ class LibrespotApi:
 
     async def skip(self, action: str) -> None:
         """action "next" or "previous"."""
-        await self._post("/player/next" if action == "next" else "/player/prev")
+        if action == "next":
+            await self._post("/player/next")
+        else:
+            # always the previous song, not a restart of the current one after 3 s: with the box's
+            # delay nobody can knock twice quickly enough
+            await self._post("/player/prev", {"allow_seeking": False})
 
 
 class UrlStreams:
