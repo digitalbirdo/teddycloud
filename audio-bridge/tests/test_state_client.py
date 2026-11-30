@@ -186,3 +186,18 @@ async def test_resync_gives_up_after_delays_without_raising():
     api = FlakyApi(failures=99)
     assert await resync_with_retry(BoxStateTracker(), api, delays=(0, 0)) is False
     assert api.calls == 3
+
+
+async def test_resync_does_not_retry_a_missing_endpoint():
+    from teddy_audio_bridge.teddycloud import SnapshotUnsupported, resync_with_retry
+
+    class UpstreamApi:
+        calls = 0
+
+        async def get_box_state(self):
+            self.calls += 1
+            raise SnapshotUnsupported("GET /api/boxState: HTTP 404")
+
+    api = UpstreamApi()
+    assert await resync_with_retry(BoxStateTracker(), api, delays=(0, 0, 0)) is False
+    assert api.calls == 1

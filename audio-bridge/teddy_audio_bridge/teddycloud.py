@@ -52,6 +52,10 @@ def topic_box_item(prefix: str, topic: str) -> tuple[str, str] | None:
     return parts[0], parts[1]
 
 
+class SnapshotUnsupported(RuntimeError):
+    """TeddyCloud without /api/boxState (upstream builds): retrying won't help."""
+
+
 @dataclass
 class Snapshot:
     seq: int
@@ -179,7 +183,13 @@ class TeddyCloudApi:
         raise PermissionError(f"{method} {path}: unauthorized")
 
     async def get_box_state(self) -> Snapshot:
-        data = json.loads(await self._request("GET", "/api/boxState"))
+        try:
+            text = await self._request("GET", "/api/boxState")
+        except RuntimeError as e:
+            if "HTTP 404" in str(e):
+                raise SnapshotUnsupported(str(e)) from None
+            raise
+        data = json.loads(text)
         return Snapshot(seq=int(data.get("seq", 0)), boxes=list(data.get("boxes", [])))
 
     async def set_content_json(self, uid: str, **fields: str) -> None:
@@ -238,6 +248,9 @@ async def resync_with_retry(tracker: BoxStateTracker, api: TeddyCloudApi, delays
         try:
             tracker.apply_snapshot(await api.get_box_state())
             return True
+        except SnapshotUnsupported:
+            log.info("TeddyCloud has no /api/boxState (upstream build): following tag events only")
+            return False
         except Exception as e:  # TeddyCloud still starting, auth failing, or upstream without /api/boxState
             if delay is None:
                 log.warning("box state snapshot unavailable (%s); following events only until the next resync", e)
