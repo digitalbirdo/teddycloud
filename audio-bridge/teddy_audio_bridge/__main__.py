@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import signal
 import sys
 
 from aiohttp import web
@@ -21,6 +22,11 @@ def build_players(cfg: Config) -> dict[str, Player]:
 
 
 async def run(cfg: Config) -> None:
+    # SIGTERM (docker stop) cancels everything, so sources stop their shairport-sync/go-librespot
+    main_task = asyncio.current_task()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(sig, main_task.cancel)
     from .controller import Controller
     from .http_out import make_app
     from .teddycloud import BoxStateTracker, TeddyCloudApi, run_state_client
@@ -82,8 +88,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "run":
         try:
             asyncio.run(run(cfg))
-        except KeyboardInterrupt:
-            pass
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            log.info("stopped")
     elif args.cmd == "provision":
         return asyncio.run(run_provision(cfg, args.dry_run))
     return 0
