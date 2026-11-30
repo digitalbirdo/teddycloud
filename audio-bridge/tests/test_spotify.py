@@ -132,3 +132,28 @@ async def test_announce_only_speakers_that_do_not_resolve():
     infos = await spotify.announce(zc, insts, "10.0.0.2", resolves=resolves)
     assert zc.registered == ["Silent._spotify-connect._tcp.local."]
     assert [i.name for i in infos] == ["Silent._spotify-connect._tcp.local."]
+
+
+async def test_fifo_is_read_at_real_time(tmp_path):
+    """go-librespot writes the pipe as fast as it is read; the reader must set the pace."""
+    import struct
+    import threading
+
+    pipe = tmp_path / "audio.pcm"
+    spotify._ensure_fifo(pipe)
+    player = Player("a", "A", max_buffer_ms=5000)
+    task = asyncio.create_task(spotify._read_fifo(player, pipe))
+    await asyncio.sleep(0.1)
+    one_second = struct.pack("<hh", 3000, -3000) * 44100
+
+    def write():
+        with open(pipe, "wb") as f:
+            f.write(one_second)
+
+    threading.Thread(target=write, daemon=True).start()
+    await asyncio.sleep(0.3)
+    buffered = player.stats.buffer_ms
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert 150 <= buffered <= 450, f"{buffered} ms read in 0.3 s"

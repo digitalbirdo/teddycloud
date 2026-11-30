@@ -25,6 +25,9 @@ log = logging.getLogger(__name__)
 
 SERVICE_TYPE = "_spotify-connect._tcp.local."
 RESTART_DELAYS = (1, 2, 5, 10, 30)
+SOURCE_RATE = 44100
+# how far reading may run ahead of real time; the bridge's own buffer is 100 ms
+PACE_LEAD_S = 0.05
 HEALTHY_AFTER_S = 30
 READ_SIZE = 4096
 
@@ -114,6 +117,23 @@ async def announce(zc, insts: list[Instance], address: str, resolves=resolves) -
     return infos
 
 
+class _Pacer:
+    """Keeps a reader at real time: returns how long to wait after consuming `seconds` of audio."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.start = None
+        self.audio_s = 0.0
+
+    def delay_after(self, seconds: float) -> float:
+        now = self.clock()
+        if self.start is None or now - self.start > self.audio_s + 0.5:
+            # first audio, or a pause (between tracks): don't catch up with a burst
+            self.start, self.audio_s = now, 0.0
+        self.audio_s += seconds
+        return max(0.0, self.audio_s - (now - self.start) - PACE_LEAD_S)
+
+
 def _ensure_fifo(path: Path) -> None:
     if path.exists() and not stat.S_ISFIFO(path.stat().st_mode):
         path.unlink()
@@ -130,9 +150,13 @@ async def _read_fifo(player: Player, path: Path) -> None:
     reader = asyncio.StreamReader()
     transport, _ = await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), os.fdopen(fd, "rb", 0))
     resampler = Resampler()
+    pacer = _Pacer()
     try:
         while chunk := await reader.read(READ_SIZE):
             player.write(resampler.feed(chunk), source="spotify")
+            # go-librespot writes as fast as the pipe is read, like to a sound card that never fills:
+            # reading at 1x makes it block, otherwise a song rushes through in a second
+            await asyncio.sleep(pacer.delay_after(len(chunk) / (SOURCE_RATE * 4)))
     finally:
         transport.close()
         os.close(keepalive)
