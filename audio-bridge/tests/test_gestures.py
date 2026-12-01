@@ -178,3 +178,34 @@ async def test_configured_figure_streaming_a_spotify_url_skips_the_url_player():
     await ctl.on_gesture_async("b1", "next")
     reader.close()
     assert rec.calls == [("url", "next")]
+
+
+async def test_figure_without_mapping_skips_the_only_player_being_read():
+    """Figures linked with `assign` aren't in the config: the open streams tell which player the box plays."""
+    players = {"toniebox": Player("toniebox", "Toniebox"), "spotify-url": Player("spotify-url", "TeddyCloud")}
+    tracker = BoxStateTracker()
+    skips = SkipRegistry()
+    ctl = Controller(players, {}, tracker, skips=skips)
+    rec = Recorder()
+    skips.register("toniebox", "sendspin", rec("toniebox"))
+    tracker.apply_tag_event("b1", A)
+    players["toniebox"].subscribe()
+    players["toniebox"].write(b"\x01\x00" * 1920, source="sendspin")
+    await ctl.on_gesture_async("b1", "next")
+    assert rec.calls == [("toniebox", "next")]
+
+
+async def test_ambiguous_open_streams_skip_nothing(caplog):
+    caplog.set_level("INFO")
+    players = {"a": Player("a", "A"), "b": Player("b", "B")}
+    tracker = BoxStateTracker()
+    skips = SkipRegistry()
+    ctl = Controller(players, {}, tracker, skips=skips)
+    rec = Recorder()
+    skips.register("a", "spotify", rec("a"))
+    skips.register("b", "spotify", rec("b"))
+    tracker.apply_tag_event("b1", A)
+    players["a"].subscribe()
+    players["b"].subscribe()  # two boxes play two players: a knock can't be matched without figures
+    await ctl.on_gesture_async("b1", "next")
+    assert rec.calls == [] and "several" in caplog.text

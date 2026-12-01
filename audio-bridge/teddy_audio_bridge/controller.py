@@ -50,15 +50,18 @@ class Controller:
         state = self.tracker.boxes.get(box)
         uid = state.tag_uid if state else None
         player_id = self.figure_to_player.get(uid) if uid else None
-        # what TeddyCloud actually reads counts: a configured figure may name a Spotify URL in its source
-        if player_id is not None and self.players[player_id].stats.readers > 0:
-            source = self.players[player_id].stats.active_source
-        else:
-            url_player = self.players.get(URL_PLAYER_ID)
-            if url_player is None or url_player.stats.readers == 0:
+        # what TeddyCloud actually reads counts: a configured figure may name another stream in its source,
+        # and figures linked with `assign` aren't in the config at all
+        if player_id is None or self.players[player_id].stats.readers == 0:
+            being_read = [pid for pid, p in self.players.items() if p.stats.readers > 0]
+            if not being_read:
                 log.info("box %s: knock, but nothing the bridge plays there", box)
                 return
-            player_id, source = URL_PLAYER_ID, "spotify"
+            if len(being_read) > 1:
+                log.info("box %s: knock, but several players are being read (%s); add the figure to its player's figures to tell", box, ", ".join(being_read))
+                return
+            player_id = being_read[0]
+        source = "spotify" if player_id == URL_PLAYER_ID else self.players[player_id].stats.active_source
         skip = self.skips.get(player_id, source)
         if skip is None:
             log.info("box %s: %s can't skip on %s", box, source, player_id)

@@ -29,12 +29,15 @@ GitHub Actions builds both images on every push to the `feature/audio-bridge` br
 ```sh
 mkdir -p teddy-audio-bridge/state && cd teddy-audio-bridge
 curl -O https://raw.githubusercontent.com/digitalbirdo/teddycloud/feature/audio-bridge/audio-bridge/docker-compose.yml
-curl -o config.yaml https://raw.githubusercontent.com/digitalbirdo/teddycloud/feature/audio-bridge/audio-bridge/config.example.yaml
-# edit config.yaml, see below
+# set the addresses in docker-compose.yml, MQTT login in .env:
+printf 'MQTT_USERNAME=teddycloud\nMQTT_PASSWORD=...\n' > .env
 docker compose pull
 docker compose up -d
 docker compose logs -f
 ```
+
+That is a complete setup: one speaker called "Toniebox" (AirPlay, Spotify Connect, Music Assistant), and
+figures are linked to it with `assign` (see below). No config file is needed.
 
 To build the image yourself instead, clone the repository, replace `image:` with `build: .` in
 `docker-compose.yml` and run `docker compose build` in `audio-bridge/`.
@@ -53,27 +56,32 @@ lost, Spotify asks for a login again and Music Assistant sees a new player that 
 | Setting | Why |
 |---|---|
 | `network_mode: host` | AirPlay and Spotify Connect speakers are found over mDNS multicast, AirPlay uses a block of UDP ports per speaker, and Music Assistant connects to the Sendspin port. Port mappings can't cover that. |
-| `./config.yaml:/config/config.yaml:ro` | The configuration. It contains the MQTT password, so keep it out of git (it is in `.gitignore`). |
-| `./state:/state` | Logins and identities, see above. The config points `spotify.state_dir` and `sendspin.state_dir` there. |
+| `environment` | The configuration, see below. Secrets such as the MQTT password go into a `.env` file. |
+| `./state:/state` | Logins and identities, see above. With `/state` mounted the bridge keeps them there by itself. |
+| `./config.yaml:/config/config.yaml:ro` | Optional: a config file, e.g. for several players. Variables override it. |
 | `user` | Owner of `./state` on the host. |
 | `stop_grace_period: 15s` | On stop the bridge ends its shairport-sync and go-librespot processes and says goodbye to Music Assistant. |
 
-## config.yaml
+## Configuration
 
-Everything not listed keeps the defaults from `config.example.yaml`.
+Every setting is a variable: `TAB_<SETTING>` for top-level settings, `TAB_<SECTION>__<SETTING>` (two
+underscores) for the rest, e.g. `TAB_MQTT__HOST` for `mqtt.host`. They override a config file, if there is
+one (`/config/config.yaml`, or `TAB_CONFIG`). An unknown `TAB_` variable stops the bridge with an error
+naming it. Booleans are `true`/`false`, lists comma-separated.
 
-| Key | Set to |
+| Variable | Set to |
 |---|---|
-| `public_url` | `http://<LAN address of the Docker host>:8800`. TeddyCloud's ffmpeg fetches the streams from here. |
-| `teddycloud.url` | TeddyCloud's web address, e.g. `http://192.168.1.10`. `username`/`password` only if its web login is on. |
-| `mqtt.host`, `port`, `prefix`, `username`, `password` | The broker TeddyCloud publishes to. `prefix` = TeddyCloud's `mqtt.topic`. |
-| `airplay.address` | The Docker host's LAN address. Without it the bridge takes the default route's address, which is usually right. |
-| `airplay.preload` | `/usr/local/lib/libavahi_stub.so` (in the image). |
-| `spotify.binary` | `go-librespot` (in the image). |
-| `spotify.state_dir` | `/state/spotify` |
-| `spotify.url_streams` | `true` to let figures name a Spotify playlist, album, ... in their URL. |
-| `sendspin.state_dir` | `/state/sendspin` |
-| `players` | One entry per figure that plays AirPlay, Spotify Connect or Music Assistant, see below. |
+| `TAB_PUBLIC_URL` | `http://<LAN address of the Docker host>:8800`. TeddyCloud's ffmpeg fetches the streams from here. |
+| `TAB_TEDDYCLOUD__URL` | TeddyCloud's web address. `TAB_TEDDYCLOUD__USERNAME`/`__PASSWORD` only if its web login is on. |
+| `TAB_MQTT__HOST`, `__PORT`, `__PREFIX`, `__USERNAME`, `__PASSWORD` | The broker TeddyCloud publishes to. `PREFIX` = TeddyCloud's `mqtt.topic` (default `teddyCloud`). |
+| `TAB_SPOTIFY__URL_STREAMS` | `true` to let figures play a Spotify playlist, album, ... (see below). |
+| `TAB_DEFAULT_PLAYER__NAME` | Name of the default speaker in the apps (default `Toniebox`). `TAB_DEFAULT_PLAYER__ENABLED=false` turns it off. |
+| `TAB_AIRPLAY__ADDRESS` | The host's LAN address, only if the bridge picks the wrong one (it takes the default route's). |
+| `TAB_PLAYERS` | Several players, as YAML (see below). |
+
+Defined by the image, nothing to set: state paths (`/state/spotify`, `/state/sendspin` when `/state` is
+mounted), the Avahi stub for AirPlay, go-librespot and shairport-sync. Every other setting and its default
+is in `config.example.yaml`.
 
 ## Ports on the host
 
@@ -90,48 +98,43 @@ Everything not listed keeps the defaults from `config.example.yaml`.
 Speakers are only found from the same network: a phone on mobile data or a VPN such as Tailscale doesn't see
 them.
 
-## Figures: two ways
+## Figures
 
-**1. Players, for AirPlay, Spotify Connect and Music Assistant.** A player is a speaker you pick in an app;
-whatever you play there comes out of the box that has one of the player's figures on it.
+A figure plays either its own Tonie content or the bridge: linking it replaces its content source in
+TeddyCloud. Note the old one (TeddyCloud's tag settings) if you want to switch the figure back later.
+
+**To a speaker** (AirPlay, Spotify Connect, Music Assistant): whatever you play to the speaker comes out of
+the box that has the figure on it.
+
+```sh
+docker compose exec audio-bridge python -m teddy_audio_bridge assign E0040350130F8C3D player
+```
+
+**To Spotify content**, with `TAB_SPOTIFY__URL_STREAMS=true`: the figure plays that playlist, album, track,
+artist, show or episode.
+
+```sh
+docker compose exec audio-bridge python -m teddy_audio_bridge assign E0040350130F8C3D \
+    "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+```
+
+You find a figure's UID in TeddyCloud's tag list, or in the `<mqtt.topic>/box/<box>/TagValid` MQTT topic
+while the figure is on the box.
+
+**Several speakers**, e.g. one per child or room: define players, then link figures with
+`assign <UID> player:<id>`.
 
 ```yaml
-players:
-  - id: kids                      # used in the stream URL: <public_url>/stream/kids.wav
-    name: Kids Tonie              # the speaker's name in the apps
-    figures: [E0040350130F8C3D]   # figure UIDs (16 hex digits) that play this player
-    sources:
-      - {type: airplay}
-      - {type: spotify}
-      - {type: sendspin}
+    environment:
+      TAB_PLAYERS: |
+        - {id: kids, name: Kinderzimmer, sources: [{type: airplay}, {type: spotify}, {type: sendspin}]}
+        - {id: car, name: Auto, sources: [{type: airplay}]}
 ```
 
-The figure UID is needed for two things:
-
-- `provision` writes the player's stream URL into exactly these figures' `content.json` in TeddyCloud, so
-  placing one of them plays the player.
-- The bridge uses it to know which player a box is playing when the figure is placed, removed or the box is
-  knocked: it clears the player's old audio when a figure comes back, and sends knocks as next/previous
-  to the right source.
-
-You find the UID in TeddyCloud's tag list, or in the `<mqtt.topic>/box/<box>/TagValid` MQTT topic while
-the figure is on the box. Then run once:
-
-```sh
-docker compose exec audio-bridge python -m teddy_audio_bridge provision -c /config/config.yaml
-```
-
-**2. Spotify content per figure, with nothing in `players`.** With `spotify.url_streams: true`:
-
-```sh
-docker compose exec audio-bridge python -m teddy_audio_bridge assign -c /config/config.yaml \
-    E0040350130F8C3D "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
-```
-
-This only writes the figure's `source` in TeddyCloud; the bridge needs no figure IDs for it.
-
-`provision` and `assign` replace the figure's content source. Note the old one (TeddyCloud's tag settings)
-if you want to switch the figure back later.
+The same list can go into a config file under `players:`. There a player can also list its `figures`; the
+bridge then knows which box plays which player even when several boxes play at once (knocks, see the
+README), and `provision` links all listed figures in one go. Without that list the bridge goes by which
+player TeddyCloud is reading, which is unambiguous as long as one box plays the bridge at a time.
 
 ## First start
 
@@ -143,6 +146,8 @@ if you want to switch the figure back later.
   `pairing requested, enter code ...`.
 - `http://<host>:8800/status` shows players, open streams, the active source and which box plays which
   figure.
+- Config errors (e.g. a misspelled `TAB_` variable) appear in `docker compose logs` and the container
+  restarts until they are fixed.
 
 ## Updating
 

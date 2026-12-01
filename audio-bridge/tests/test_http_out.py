@@ -48,3 +48,15 @@ async def test_status_json(aiohttp_client):
     resp = await client.get("/status")
     body = await resp.json()
     assert body["players"]["kitchen"]["readers"] == 0
+
+
+async def test_first_reader_clears_old_audio(aiohttp_client):
+    """A figure linked with `assign` isn't known to the controller: the first stream after a pause starts
+    without the audio left over from before."""
+    p = Player("kitchen", "Kitchen", max_buffer_ms=1000)
+    p.write(bytes(pcm.TICK_BYTES * 10))
+    client = await aiohttp_client(app_with([p]))
+    resp = await client.get("/stream/kitchen.wav")
+    await resp.content.readexactly(44)
+    assert p.generation == 1
+    resp.close()

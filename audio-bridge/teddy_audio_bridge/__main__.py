@@ -10,11 +10,14 @@ import sys
 
 from aiohttp import web
 
-from .config import Config, ConfigError, load_config
+from .config import Config, ConfigError, default_config_path, load_config
 from .player import Player
 from .sources import SHARED_SOURCES, start_source
 
 log = logging.getLogger("teddy_audio_bridge")
+
+
+CONFIG_HELP = "YAML config file (optional; default: $TAB_CONFIG or /config/config.yaml); TAB_* variables override it"
 
 
 def build_players(cfg: Config) -> dict[str, Player]:
@@ -83,20 +86,22 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="teddy_audio_bridge")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p_run = sub.add_parser("run", help="run the bridge")
-    p_run.add_argument("-c", "--config", required=True)
+    p_run.add_argument("-c", "--config", help=CONFIG_HELP)
     p_prov = sub.add_parser("provision", help="point the configured figures at their player streams")
-    p_prov.add_argument("-c", "--config", required=True)
+    p_prov.add_argument("-c", "--config", help=CONFIG_HELP)
     p_prov.add_argument("--dry-run", action="store_true", help="only print what would be set")
-    p_assign = sub.add_parser("assign", help="let a figure play Spotify content (needs spotify.url_streams)")
-    p_assign.add_argument("-c", "--config", required=True)
+    p_assign = sub.add_parser("assign", help="point a figure at a player or at Spotify content")
+    p_assign.add_argument("-c", "--config", help=CONFIG_HELP)
     p_assign.add_argument("uid", help="figure UID, 16 hex digits")
-    p_assign.add_argument("ref", help="Spotify URI or share link of a playlist, album, track, artist, show or episode")
+    p_assign.add_argument(
+        "ref", help="player, player:<id>, or a Spotify URI or share link of a playlist, album, track, artist, show or episode"
+    )
     p_assign.add_argument("--dry-run", action="store_true", help="only print what would be set")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     try:
-        cfg = load_config(args.config)
+        cfg = load_config(args.config or default_config_path())
     except (ConfigError, OSError) as e:
         print(f"config error: {e}", file=sys.stderr)
         return 2

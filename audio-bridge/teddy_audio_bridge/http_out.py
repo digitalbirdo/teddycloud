@@ -37,6 +37,9 @@ def make_app(players: dict[str, Player], status: Callable[[], dict], url_streams
         resp = web.StreamResponse(headers={"Content-Type": "audio/wav", "Cache-Control": "no-store"})
         resp.enable_chunked_encoding()
         await resp.prepare(request)
+        if player.stats.readers == 0:
+            # nobody listened: what is buffered is from before, e.g. a figure placed again
+            player.reset()
         reader = player.subscribe()
         log.info("stream open: peer=%s player=%s generation=%d", request.remote, player.id, player.generation)
         try:

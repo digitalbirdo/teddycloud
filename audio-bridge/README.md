@@ -33,17 +33,16 @@ the same broker.
 
 ## Setup
 
-[DOCKER.md](DOCKER.md) describes running the bridge with Docker Compose, with every port, volume and setting.
-In short:
+[DOCKER.md](DOCKER.md) describes running the bridge with Docker Compose. In short:
 
-1. Copy `config.example.yaml` to `config.yaml`, then set the addresses of TeddyCloud, the MQTT broker and
-   the bridge host, and the players with their figure UIDs (16 hex digits, as shown in TeddyCloud's tag
-   list or in the `TagValid` MQTT topic).
-2. Start it: `docker compose up -d` (`docker-compose.yml`: the bridge alone, next to an existing
-   TeddyCloud; `docker-compose.example.yml`: together with the TeddyCloud fork).
-3. Point the figures at their streams:
-   `docker compose exec audio-bridge python -m teddy_audio_bridge provision -c /config/config.yaml`.
-   This sets `source`, `live`, `nocloud` and `stream_low_latency` in each figure's `content.json`.
+1. Take `docker-compose.yml` and set the addresses of TeddyCloud, the MQTT broker and the bridge host as
+   `TAB_*` variables. Every setting can be a variable (`TAB_MQTT__HOST` for `mqtt.host`); a config file
+   (`config.example.yaml`) is optional and only worth it for several players.
+2. `docker compose up -d`. Without configured players there is one speaker, "Toniebox", reachable over
+   AirPlay, Spotify Connect and Music Assistant.
+3. Link figures: `python -m teddy_audio_bridge assign <UID> player` for the speaker, or a Spotify link for
+   fixed Spotify content. This sets `source`, `live`, `nocloud` and `stream_low_latency` in the figure's
+   `content.json`.
 4. Place a figure.
 
 `GET /status` shows each player's buffer, its readers, drops and underruns, and which box plays which

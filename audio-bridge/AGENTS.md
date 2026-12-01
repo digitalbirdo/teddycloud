@@ -15,6 +15,13 @@ and ROADMAP.md (open points) first. This file holds what the code doesn't tell y
 - Timing-dependent tests wait for a condition with a deadline instead of sleeping a fixed time: CI and
   dev machines are slow.
 
+## Configuration
+
+`config.py`: defaults, then an optional YAML file, then `TAB_*` variables (`TAB_<SECTION>__<KEY>`).
+Unknown `TAB_` names are errors. Docker-specific defaults (state under `/state`, the Avahi stub) are
+detected, not set as variables, so a config file can still override them. Without configured players
+there is a default player; figures join players with `assign`, so code must not assume a figure list.
+
 ## Invariants
 
 - **Streams are live and endless.** A player's HTTP stream runs at 1x by the bridge's clock, starts at

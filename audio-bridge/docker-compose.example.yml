@@ -21,8 +21,12 @@ services:
     network_mode: host
     user: "${BRIDGE_UID:-1000}:${BRIDGE_GID:-1000}"
     stop_grace_period: 15s
+    environment:
+      TAB_PUBLIC_URL: http://192.0.2.10:8800   # this host's LAN address
+      TAB_TEDDYCLOUD__URL: http://192.0.2.10
+      TAB_MQTT__HOST: 192.0.2.30
     volumes:
-      - ./config.yaml:/config/config.yaml:ro
       - ./state:/state   # Spotify logins and Sendspin identities
+      # - ./config.yaml:/config/config.yaml:ro
     depends_on:
       - teddycloud

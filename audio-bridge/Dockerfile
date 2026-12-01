@@ -24,4 +24,5 @@ RUN pip install --no-cache-dir '.[sendspin]' && useradd --system --uid 1000 brid
 USER bridge
 EXPOSE 8800
 ENTRYPOINT ["python", "-m", "teddy_audio_bridge"]
-CMD ["run", "-c", "/config/config.yaml"]
+# config: TAB_* variables, optionally /config/config.yaml (see DOCKER.md)
+CMD ["run"]

@@ -1,3 +1,5 @@
+# Optional config file. Every setting can also be a TAB_* environment variable, which overrides this file:
+# TAB_PUBLIC_URL, TAB_MQTT__HOST (section__setting), TAB_PLAYERS (YAML). See DOCKER.md.
 # Address the bridge's stream endpoint listens on (host network, see DOCKER.md).
 listen: {host: 0.0.0.0, port: 8800}
 # URL TeddyCloud's ffmpeg uses to reach the bridge: the bridge host's LAN address.

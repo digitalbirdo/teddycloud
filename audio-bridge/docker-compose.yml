@@ -11,7 +11,15 @@ services:
     network_mode: host
     # owner of ./state on the host; on Unraid appdata is nobody:users (99:100)
     user: "${BRIDGE_UID:-1000}:${BRIDGE_GID:-1000}"
+    environment:
+      TAB_PUBLIC_URL: http://192.0.2.10:8800        # this host's LAN address; TeddyCloud fetches streams here
+      TAB_TEDDYCLOUD__URL: http://192.0.2.20        # TeddyCloud's web interface
+      TAB_MQTT__HOST: 192.0.2.30                    # the broker TeddyCloud publishes to
+      TAB_MQTT__USERNAME: ${MQTT_USERNAME:-}
+      TAB_MQTT__PASSWORD: ${MQTT_PASSWORD:-}        # put secrets into a .env file next to this one
+      TAB_SPOTIFY__URL_STREAMS: "true"              # figures can name a Spotify playlist, album, ...
+      # TAB_DEFAULT_PLAYER__NAME: Toniebox          # speaker name in the apps
     volumes:
-      - ./config.yaml:/config/config.yaml:ro
       - ./state:/state          # Spotify logins, Sendspin identity and pairings
+      # - ./config.yaml:/config/config.yaml:ro     # optional, e.g. for several players
     stop_grace_period: 15s      # time to stop shairport-sync/go-librespot and say goodbye to Music Assistant
