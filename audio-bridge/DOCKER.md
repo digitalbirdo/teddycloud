@@ -29,8 +29,7 @@ GitHub Actions builds both images on every push to the `feature/audio-bridge` br
 ```sh
 mkdir -p teddy-audio-bridge/state && cd teddy-audio-bridge
 curl -O https://raw.githubusercontent.com/digitalbirdo/teddycloud/feature/audio-bridge/audio-bridge/docker-compose.yml
-# set the addresses in docker-compose.yml, MQTT login in .env:
-printf 'MQTT_USERNAME=teddycloud\nMQTT_PASSWORD=...\n' > .env
+# set the addresses and the MQTT login in docker-compose.yml
 docker compose pull
 docker compose up -d
 docker compose logs -f
@@ -56,7 +55,7 @@ lost, Spotify asks for a login again and Music Assistant sees a new player that 
 | Setting | Why |
 |---|---|
 | `network_mode: host` | AirPlay and Spotify Connect speakers are found over mDNS multicast, AirPlay uses a block of UDP ports per speaker, and Music Assistant connects to the Sendspin port. Port mappings can't cover that. |
-| `environment` | The configuration, see below. Secrets such as the MQTT password go into a `.env` file. |
+| `environment` | The configuration, see below. To keep the MQTT password out of the file, write `${MQTT_PASSWORD}` and put `MQTT_PASSWORD=...` into a `.env` file next to it. |
 | `./state:/state` | Logins and identities, see above. With `/state` mounted the bridge keeps them there by itself. |
 | `./config.yaml:/config/config.yaml:ro` | Optional: a config file, e.g. for several players. Variables override it. |
 | `user` | Owner of `./state` on the host. |

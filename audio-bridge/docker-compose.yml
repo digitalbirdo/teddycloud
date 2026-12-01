@@ -15,8 +15,8 @@ services:
       TAB_PUBLIC_URL: http://192.0.2.10:8800        # this host's LAN address; TeddyCloud fetches streams here
       TAB_TEDDYCLOUD__URL: http://192.0.2.20        # TeddyCloud's web interface
       TAB_MQTT__HOST: 192.0.2.30                    # the broker TeddyCloud publishes to
-      TAB_MQTT__USERNAME: ${MQTT_USERNAME:-}
-      TAB_MQTT__PASSWORD: ${MQTT_PASSWORD:-}        # put secrets into a .env file next to this one
+      TAB_MQTT__USERNAME: teddycloud                # leave out both if the broker needs no login
+      TAB_MQTT__PASSWORD: secret                    # or keep it out of this file: ${MQTT_PASSWORD} with a .env file
       TAB_SPOTIFY__URL_STREAMS: "true"              # figures can name a Spotify playlist, album, ...
       # TAB_DEFAULT_PLAYER__NAME: Toniebox          # speaker name in the apps
     volumes:
