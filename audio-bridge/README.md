@@ -82,10 +82,10 @@ Spotify Premium.
   found". So the bridge checks whether the speaker resolves and, if it doesn't, answers mDNS for it
   (`spotify.announce`, on by default; `spotify.address` or `airplay.address` sets the announced
   address).
-- go-librespot's own announcement then has to stay off the LAN: two announcements of the same name with
-  different targets make iOS drop the speaker entirely. go-librespot can't turn it off and needs an
-  interface with an IPv4 address, so by default it announces only on `docker0`, which phones can't see.
-  `spotify.interfaces` overrides that.
+- go-librespot announces on the LAN interface that holds the announced address (detected, e.g. `br0`),
+  so its own announcement carries a reachable address; the bridge answers alongside it as a cooperating
+  responder. On other interfaces the announcement can reach the LAN with an unreachable address (seen
+  with `docker0` on Unraid). `spotify.interfaces` overrides the interface.
 - go-librespot writes the pipe as fast as it is read, so the bridge reads it at real time (at most 50 ms
   ahead), and go-librespot blocks like on a sound card.
 - Speakers are found over mDNS, so the phone has to be on the same network. Over a VPN such as

@@ -214,7 +214,7 @@ async def test_announce_skips_undiscoverable_instances():
         def __init__(self):
             self.registered = []
 
-        async def async_register_service(self, info, allow_name_change=False):
+        async def async_register_service(self, info, allow_name_change=False, cooperating_responders=False):
             self.registered.append(info.name)
 
     async def resolves(zc, name, address):

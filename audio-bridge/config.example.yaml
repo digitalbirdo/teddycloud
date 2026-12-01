@@ -37,7 +37,7 @@ spotify:
   bitrate: 320
   state_dir: /state/spotify   # keeps each player's Spotify login
   # announce: true            # the bridge answers mDNS for the speakers (see README)
-  # interfaces: [docker0]     # where go-librespot announces itself; docker0 by default
+  # interfaces: [br0]         # where go-librespot announces itself; the LAN interface by default
   url_streams: false          # figures can name Spotify content in their source URL (see README)
   url_player_name: TeddyCloud
 

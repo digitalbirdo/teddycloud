@@ -41,9 +41,10 @@ there is a default player; figures join players with `assign`, so code must not 
 
 - go-librespot takes `--config_dir` (two dashes); `-config_dir` parses as `-c onfig_dir`.
 - mDNS on hosts with Docker bridges (Unraid): go-librespot's built-in responder answers no lookups, and
-  its announcements leak to the LAN with unreachable addresses. The bridge announces speakers itself,
-  bound to the LAN address, and keeps go-librespot's announcement on `docker0`; the Spotify URL player
-  isn't discoverable at all (device_auth login). iOS drops a speaker whose announcements conflict.
+  an announcement it makes on another interface (docker0) reaches the LAN with an unreachable address.
+  go-librespot therefore announces on the LAN interface, and the bridge answers the same name alongside it
+  (cooperating responder, bound to the LAN address). The Spotify URL player isn't discoverable at all
+  (device_auth login). iOS drops a speaker whose announcements disagree.
 - shairport-sync 3.3.8 only has Avahi for mDNS and exits without it: the stub in `shim/` is preloaded.
   Its speaker ID is MD5(name)[:6], which the bridge's own announcement must match.
 - TeddyCloud box (overlay) settings set over the API live in memory only: call `/api/triggerWriteConfig`,

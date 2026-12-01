@@ -116,7 +116,8 @@ async def resolves(zc, name: str, address: str) -> bool:
 async def announce(zc, insts: list[Instance], address: str, resolves=resolves) -> list:
     """Announces the speakers on go-librespot's behalf. Its built-in responder sends its startup
     announcement but answers no queries on some hosts (seen on Unraid with Docker bridges), so Spotify
-    sees the speaker and then reports "client not found". A speaker that resolves is left alone.
+    sees the speaker and then reports "client not found". The bridge answers alongside it, with the same
+    address and port. A speaker that already resolves to the announced address is left alone.
 
     `zc` must be started after go-librespot's announcement: a cached copy of it would count as a name
     conflict, although nobody answers for it."""
@@ -131,7 +132,8 @@ async def announce(zc, insts: list[Instance], address: str, resolves=resolves) -
             log.info("spotify %s: go-librespot answers mDNS itself", inst.name)
             continue
         try:
-            await zc.async_register_service(info, allow_name_change=False)
+            # cooperating: go-librespot's own announcement of the same name exists but answers no lookups
+            await zc.async_register_service(info, allow_name_change=False, cooperating_responders=True)
         except NonUniqueNameException:
             log.warning("spotify %s: the name is taken on the network, not announcing", inst.name)
             continue
@@ -157,16 +159,33 @@ class _Pacer:
         return max(0.0, self.audio_s - (now - self.start) - PACE_LEAD_S)
 
 
-def librespot_interfaces(s, net_dir: Path = Path("/sys/class/net")) -> list[str] | None:
-    """Interfaces go-librespot announces on. When the bridge announces the speakers, go-librespot's own
-    announcement (which answers no lookups where it fails) is kept to docker0, which phones can't see:
-    two announcements of one name with different targets make iOS drop the speaker. go-librespot needs
-    an interface with an IPv4 address, so loopback won't do."""
+def local_ipv4_interfaces(net_dir: Path = Path("/sys/class/net")) -> dict[str, str]:
+    """Interface name -> IPv4 address."""
+    import fcntl
+    import struct
+
+    out = {}
+    for name in sorted(os.listdir(net_dir)) if net_dir.is_dir() else []:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                packed = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", name[:15].encode()))  # SIOCGIFADDR
+            except OSError:
+                continue
+        out[name] = socket.inet_ntoa(packed[20:24])
+    return out
+
+
+def librespot_interfaces(s, address: str, ifaces: dict[str, str] | None = None) -> list[str] | None:
+    """Interfaces go-librespot announces on: the LAN interface holding the announced address. Its
+    announcement then carries the right address, while the bridge answers the lookups it ignores. On other
+    interfaces (e.g. docker0 on Unraid) the announcement can leak to the LAN with an unreachable address."""
     if s.interfaces:
         return list(s.interfaces)
-    if s.announce and (net_dir / "docker0").exists():
-        return ["docker0"]
-    return None
+    if not s.announce:
+        return None
+    ifaces = local_ipv4_interfaces() if ifaces is None else ifaces
+    names = sorted(name for name, ip in ifaces.items() if ip == address)
+    return names[:1] or None
 
 
 def _ensure_fifo(path: Path) -> None:
@@ -273,7 +292,8 @@ async def run_spotify(cfg: Config, players: dict[str, Player], skips=None) -> No
     insts = instances(cfg)
     if skips is not None:
         register_skips(cfg, skips)
-    interfaces = librespot_interfaces(s)
+    address = s.address or cfg.airplay.address or default_address()
+    interfaces = librespot_interfaces(s, address)
     runs = [run_instance(players[i.player_id], i, [s.binary], Path(s.state_dir), s.bitrate, interfaces) for i in insts]
     if not s.announce:
         await asyncio.gather(*runs)
@@ -283,7 +303,6 @@ async def run_spotify(cfg: Config, players: dict[str, Player], skips=None) -> No
     infos = []
     try:
         await asyncio.sleep(3)  # let go-librespot announce first; our cache must not contain that announcement
-        address = s.address or cfg.airplay.address or default_address()
         # only on the LAN address: go-librespot's own announcement on docker0 would otherwise count as a
         # name conflict and as an answer, while phones never see it
         zc = AsyncZeroconf(interfaces=[address])

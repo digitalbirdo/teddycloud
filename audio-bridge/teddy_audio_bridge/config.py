@@ -75,7 +75,7 @@ class SpotifyConfig:
     # go-librespot's local API port of the first Spotify player (127.0.0.1 only)
     api_port_base: int = 3700
     bitrate: int = 320
-    # network interfaces go-librespot announces on; unset: docker0 when the bridge announces (see README)
+    # network interfaces go-librespot announces on; unset: the LAN interface (see README)
     interfaces: list[str] | None = None
     # the bridge also answers mDNS for the speakers (go-librespot's responder does not on every host)
     announce: bool = True

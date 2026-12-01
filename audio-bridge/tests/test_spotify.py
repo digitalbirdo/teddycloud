@@ -121,7 +121,7 @@ async def test_announce_only_speakers_that_do_not_resolve():
         def __init__(self):
             self.registered = []
 
-        async def async_register_service(self, info, allow_name_change=False):
+        async def async_register_service(self, info, allow_name_change=False, cooperating_responders=False):
             self.registered.append(info.name)
 
     async def resolves(zc, name, address):
@@ -160,18 +160,34 @@ async def test_fifo_is_read_at_real_time(tmp_path):
     assert 150 <= buffered <= 450, f"{buffered} ms read in 0.3 s"
 
 
-def test_librespot_interfaces_default(tmp_path):
+def test_librespot_interfaces_default():
+    """go-librespot announces on the LAN interface (the one holding the announced address): an announcement
+    on docker0 leaked to the LAN on Unraid with an unreachable address."""
     from teddy_audio_bridge.config import SpotifyConfig
 
-    net = tmp_path / "net"
-    (net / "docker0").mkdir(parents=True)
-    (net / "br0").mkdir()
-    # bridge announces and nothing configured: keep go-librespot's own announcement off the LAN
-    assert spotify.librespot_interfaces(SpotifyConfig(), net) == ["docker0"]
-    assert spotify.librespot_interfaces(SpotifyConfig(interfaces=["br0"]), net) == ["br0"]
-    assert spotify.librespot_interfaces(SpotifyConfig(announce=False), net) is None
-    (net / "docker0").rmdir()
-    assert spotify.librespot_interfaces(SpotifyConfig(), net) is None
+    ifaces = {"docker0": "172.17.0.1", "br0": "192.0.2.10", "shim-br0": "192.0.2.10"}
+    assert spotify.librespot_interfaces(SpotifyConfig(), "192.0.2.10", ifaces) == ["br0"]
+    assert spotify.librespot_interfaces(SpotifyConfig(interfaces=["eth1"]), "192.0.2.10", ifaces) == ["eth1"]
+    assert spotify.librespot_interfaces(SpotifyConfig(), "198.51.100.1", ifaces) is None
+
+
+async def test_announce_registers_alongside_librespot():
+    """go-librespot's own announcement exists but answers no lookups: the bridge answers too, as a
+    cooperating responder, instead of treating the name as taken."""
+
+    class FakeZc:
+        def __init__(self):
+            self.calls = []
+
+        async def async_register_service(self, info, allow_name_change=False, cooperating_responders=False):
+            self.calls.append((info.name, cooperating_responders))
+
+    async def resolves(zc, name, address):
+        return False
+
+    zc = FakeZc()
+    await spotify.announce(zc, [spotify.Instance("a", "Toniebox", 5300, 3700)], "192.0.2.10", resolves=resolves)
+    assert zc.calls == [("Toniebox._spotify-connect._tcp.local.", True)]
 
 
 async def test_resolve_only_counts_the_announced_address(monkeypatch):
