@@ -17,15 +17,27 @@ Avahi stub.
 
 ## Setup
 
+GitHub Actions builds both images on every push to the `feature/audio-bridge` branch:
+
+| Image | Contents |
+|---|---|
+| `ghcr.io/digitalbirdo/teddy-audio-bridge:latest` | the bridge (this directory) |
+| `ghcr.io/digitalbirdo/teddycloud-audio:latest` | the TeddyCloud fork (repository root) |
+
+`sha-<commit>` tags pin a specific build. Both are amd64 only.
+
 ```sh
-git clone -b feature/audio-bridge https://github.com/digitalbirdo/teddycloud.git
-cd teddycloud/audio-bridge
-cp config.example.yaml config.yaml     # then edit, see below
-mkdir state
-docker compose build
+mkdir -p teddy-audio-bridge/state && cd teddy-audio-bridge
+curl -O https://raw.githubusercontent.com/digitalbirdo/teddycloud/feature/audio-bridge/audio-bridge/docker-compose.yml
+curl -o config.yaml https://raw.githubusercontent.com/digitalbirdo/teddycloud/feature/audio-bridge/audio-bridge/config.example.yaml
+# edit config.yaml, see below
+docker compose pull
 docker compose up -d
 docker compose logs -f
 ```
+
+To build the image yourself instead, clone the repository, replace `image:` with `build: .` in
+`docker-compose.yml` and run `docker compose build` in `audio-bridge/`.
 
 On Unraid, put it under appdata and run the container as `nobody:users`, the owner of appdata:
 
@@ -135,7 +147,6 @@ if you want to switch the figure back later.
 ## Updating
 
 ```sh
-git pull
-docker compose build
+docker compose pull
 docker compose up -d
 ```

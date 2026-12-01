@@ -1,8 +1,9 @@
 # The audio bridge on its own, next to an existing TeddyCloud. See DOCKER.md.
 services:
   audio-bridge:
-    build: .
-    image: teddy-audio-bridge:latest
+    # built by GitHub Actions from the feature/audio-bridge branch; to build locally instead, replace this
+    # line with "build: ."
+    image: ghcr.io/digitalbirdo/teddy-audio-bridge:latest
     container_name: teddy-audio-bridge
     restart: unless-stopped
     # host network: AirPlay and Spotify Connect are found over mDNS (multicast), AirPlay uses a block of UDP
