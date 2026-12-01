@@ -1,15 +1,15 @@
-# Address the bridge listens on. Keep it on the internal Docker network only.
+# Address the bridge's stream endpoint listens on (host network, see DOCKER.md).
 listen: {host: 0.0.0.0, port: 8800}
-# URL TeddyCloud's ffmpeg uses to reach the bridge.
-public_url: http://audio-bridge:8800
+# URL TeddyCloud's ffmpeg uses to reach the bridge: the bridge host's LAN address.
+public_url: http://192.0.2.10:8800
 
 teddycloud:
-  url: http://teddycloud
-  # username: admin
+  url: http://192.0.2.20          # TeddyCloud's web interface
+  # username: admin               # only if TeddyCloud's web login is enabled
   # password: secret
 
-mqtt:
-  host: teddycloud
+mqtt:                             # the broker TeddyCloud publishes to (TeddyCloud setting mqtt.hostname)
+  host: 192.0.2.30
   port: 1883
   prefix: teddyCloud   # TeddyCloud setting mqtt.topic
   # username: null

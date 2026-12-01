@@ -1,0 +1,16 @@
+# The audio bridge on its own, next to an existing TeddyCloud. See DOCKER.md.
+services:
+  audio-bridge:
+    build: .
+    image: teddy-audio-bridge:latest
+    container_name: teddy-audio-bridge
+    restart: unless-stopped
+    # host network: AirPlay and Spotify Connect are found over mDNS (multicast), AirPlay uses a block of UDP
+    # ports per speaker, and Music Assistant connects to the Sendspin port directly
+    network_mode: host
+    # owner of ./state on the host; on Unraid appdata is nobody:users (99:100)
+    user: "${BRIDGE_UID:-1000}:${BRIDGE_GID:-1000}"
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - ./state:/state          # Spotify logins, Sendspin identity and pairings
+    stop_grace_period: 15s      # time to stop shairport-sync/go-librespot and say goodbye to Music Assistant

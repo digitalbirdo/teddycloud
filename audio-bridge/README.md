@@ -33,13 +33,18 @@ the same broker.
 
 ## Setup
 
-1. Copy `config.example.yaml` to `config.yaml`, then set the players, their figure UIDs (16 hex digits,
-   as shown in TeddyCloud's tag list or in the `TagValid` MQTT topic) and the TeddyCloud/MQTT addresses.
-2. Start it: `docker compose -f docker-compose.example.yml up -d`.
+[DOCKER.md](DOCKER.md) describes running the bridge with Docker Compose, with every port, volume and setting.
+In short:
+
+1. Copy `config.example.yaml` to `config.yaml`, then set the addresses of TeddyCloud, the MQTT broker and
+   the bridge host, and the players with their figure UIDs (16 hex digits, as shown in TeddyCloud's tag
+   list or in the `TagValid` MQTT topic).
+2. Start it: `docker compose up -d` (`docker-compose.yml`: the bridge alone, next to an existing
+   TeddyCloud; `docker-compose.example.yml`: together with the TeddyCloud fork).
 3. Point the figures at their streams:
-   `docker compose -f docker-compose.example.yml run --rm audio-bridge provision -c /config/config.yaml`.
+   `docker compose exec audio-bridge python -m teddy_audio_bridge provision -c /config/config.yaml`.
    This sets `source`, `live`, `nocloud` and `stream_low_latency` in each figure's `content.json`.
-4. Place a figure. With the `tone` source you hear a 440 Hz tone.
+4. Place a figure.
 
 `GET /status` shows each player's buffer, its readers, drops and underruns, and which box plays which
 figure.

@@ -1,4 +1,5 @@
-# TeddyCloud fork plus the audio bridge.
+# TeddyCloud fork plus the audio bridge. For the bridge alone next to an existing TeddyCloud, use
+# docker-compose.yml; DOCKER.md explains both.
 # The bridge uses the host network: AirPlay needs mDNS multicast and its UDP ports. Set public_url to
 # http://<host ip>:8800 and keep port 8800 firewalled from anything but TeddyCloud.
 services:
@@ -18,6 +19,8 @@ services:
     build: .
     restart: unless-stopped
     network_mode: host
+    user: "${BRIDGE_UID:-1000}:${BRIDGE_GID:-1000}"
+    stop_grace_period: 15s
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - ./state:/state   # Spotify logins and Sendspin identities
